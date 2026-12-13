@@ -1,0 +1,20 @@
+# Dependencias
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+
+# Entorno y logs
+.env
+.env.*
+*.log
+
+# Sistema operativo
+Thumbs.db
+.DS_Store
+
+# plan
+
+miraesto_plan.md
