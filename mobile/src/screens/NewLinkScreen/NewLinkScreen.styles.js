@@ -1,0 +1,132 @@
+import { StyleSheet } from 'react-native';
+
+export default StyleSheet.create({
+  scrollContent: {
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    paddingBottom: 44,
+  },
+  formCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    padding: 16,
+    marginBottom: 18,
+  },
+  fieldLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#1F2937',
+    marginBottom: 7,
+  },
+  fieldLabelSpacing: {
+    marginTop: 14,
+  },
+  urlInputRow: {
+    position: 'relative',
+    justifyContent: 'center',
+  },
+  textInput: {
+    backgroundColor: '#F9FAFB',
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    color: '#111827',
+  },
+  urlInput: {
+    paddingRight: 38,
+  },
+  clearUrlBtn: {
+    position: 'absolute',
+    right: 8,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#E5E7EB',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  errorText: {
+    marginTop: 10,
+    fontSize: 13,
+    color: '#DC2626',
+    fontWeight: '500',
+  },
+  actionsRow: {
+    marginTop: 18,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 10,
+  },
+  iconCircleBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#F3F4F6',
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconCircleBtnActive: {
+    backgroundColor: '#E0E7FF',
+    borderColor: '#C7D2FE',
+  },
+  bracesGlyph: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#374151',
+    fontFamily: 'monospace',
+  },
+  saveIconBtn: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: '#111827',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  saveBtnDisabled: {
+    opacity: 0.35,
+  },
+  btnPressed: {
+    opacity: 0.75,
+  },
+  jsonBox: {
+    marginTop: 12,
+    backgroundColor: '#0F172A',
+    borderRadius: 12,
+    padding: 12,
+  },
+  jsonTitle: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#93C5FD',
+    marginBottom: 6,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  jsonCode: {
+    fontSize: 12,
+    color: '#E2E8F0',
+    fontFamily: 'monospace',
+    lineHeight: 17,
+  },
+  previewSection: {
+    marginTop: 2,
+  },
+  previewHeader: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#6B7280',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: 10,
+    paddingHorizontal: 2,
+  },
+});

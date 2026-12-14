@@ -1,0 +1,20 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <activity
+      android:name="expo.modules.miraestoshare.ShareReceiverActivity"
+      android:label="MiraEsto"
+      android:exported="true"
+      android:theme="@style/Theme.MiraEsto.ShareTranslucent"
+      android:taskAffinity=""
+      android:excludeFromRecents="true"
+      android:noHistory="true"
+      android:finishOnTaskLaunch="true"
+      android:launchMode="singleInstance">
+      <intent-filter>
+        <action android:name="android.intent.action.SEND" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <data android:mimeType="text/plain" />
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>
