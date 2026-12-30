@@ -59,6 +59,23 @@ app.get('/api/health', async (_req, res) => {
   }
 });
 
+let initPromise = null;
+function ensureInit() {
+  if (!initPromise) {
+    initPromise = ensureNotificationsTable().catch((err) => {
+      console.error('[Notifications] No se pudo verificar la tabla:', err.message);
+      initPromise = null;
+    });
+  }
+  return initPromise;
+}
+
+// En Vercel serverless, inicializar tablas una vez antes del primer request
+app.use(async (_req, _res, next) => {
+  await ensureInit();
+  return next();
+});
+
 app.use('/api/auth/login', authRateLimiter);
 app.use('/api/auth/register', authRateLimiter);
 app.use('/api/auth', authRoutes);
@@ -75,12 +92,12 @@ app.use((err, _req, res, _next) => {
   return res.status(500).json({ error: 'Error interno del servidor.' });
 });
 
-ensureNotificationsTable()
-  .catch((err) => {
-    console.error('[Notifications] No se pudo verificar la tabla:', err.message);
-  })
-  .finally(() => {
+if (!process.env.VERCEL) {
+  ensureInit().finally(() => {
     app.listen(PORT, '0.0.0.0', () => {
       console.log(`MiraEsto API escuchando en http://0.0.0.0:${PORT}`);
     });
   });
+}
+
+export default app;
