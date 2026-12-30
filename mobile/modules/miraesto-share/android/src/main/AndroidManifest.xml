@@ -1,5 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-  <application>
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
+  <application android:usesCleartextTraffic="true">
     <activity
       android:name="expo.modules.miraestoshare.ShareReceiverActivity"
       android:label="MiraEsto"
@@ -16,5 +20,24 @@
         <data android:mimeType="text/plain" />
       </intent-filter>
     </activity>
+
+    <activity
+      android:name="expo.modules.miraestoshare.BubblePopupActivity"
+      android:label="MiraEsto"
+      android:exported="false"
+      android:theme="@style/Theme.MiraEsto.ShareTranslucent"
+      android:taskAffinity=""
+      android:excludeFromRecents="true"
+      android:noHistory="true"
+      android:launchMode="singleInstance" />
+
+    <receiver
+      android:name="expo.modules.miraestoshare.PushBubbleReceiver"
+      android:exported="true"
+      android:permission="com.google.android.c2dm.permission.SEND">
+      <intent-filter>
+        <action android:name="com.google.android.c2dm.intent.RECEIVE" />
+      </intent-filter>
+    </receiver>
   </application>
 </manifest>

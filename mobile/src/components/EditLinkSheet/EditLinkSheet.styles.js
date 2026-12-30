@@ -1,13 +1,16 @@
-import { StyleSheet } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
+
+const BOTTOM_SAFE_PAD = Platform.OS === 'android' ? 46 : 30;
 
 export default StyleSheet.create({
   modalRoot: {
     flex: 1,
     justifyContent: 'flex-end',
-  },
-  backdrop: {
-    ...StyleSheet.absoluteFillObject,
     backgroundColor: 'rgba(15, 23, 42, 0.45)',
+  },
+  outsideDismissArea: {
+    flex: 1,
+    width: '100%',
   },
   sheetContainer: {
     backgroundColor: '#FFFFFF',
@@ -15,8 +18,8 @@ export default StyleSheet.create({
     borderTopRightRadius: 24,
     paddingHorizontal: 18,
     paddingTop: 10,
-    paddingBottom: 28,
-    maxHeight: '86%',
+    paddingBottom: BOTTOM_SAFE_PAD,
+    maxHeight: '84%',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: -4 },
     shadowOpacity: 0.16,
@@ -29,18 +32,28 @@ export default StyleSheet.create({
     borderRadius: 3,
     backgroundColor: '#D1D5DB',
     alignSelf: 'center',
-    marginBottom: 14,
+    marginBottom: 10,
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 14,
+    gap: 12,
   },
   sheetTitle: {
+    flex: 1,
     fontSize: 18,
     fontWeight: '800',
     color: '#111827',
+  },
+  headerActionsGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  scrollContent: {
+    paddingBottom: 10,
   },
   fieldLabel: {
     fontSize: 13,
@@ -68,17 +81,10 @@ export default StyleSheet.create({
     color: '#DC2626',
     fontWeight: '500',
   },
-  buttonsRow: {
-    marginTop: 20,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    gap: 12,
-  },
   cancelIconBtn: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: '#F3F4F6',
     borderWidth: 1,
     borderColor: '#E5E7EB',
@@ -86,9 +92,9 @@ export default StyleSheet.create({
     justifyContent: 'center',
   },
   saveIconBtn: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: '#2563EB',
     alignItems: 'center',
     justifyContent: 'center',

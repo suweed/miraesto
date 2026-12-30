@@ -1,13 +1,16 @@
-import { StyleSheet } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
+
+const BOTTOM_SAFE_PAD = Platform.OS === 'android' ? 46 : 30;
 
 export default StyleSheet.create({
   modalRoot: {
     flex: 1,
     justifyContent: 'flex-end',
-  },
-  backdrop: {
-    ...StyleSheet.absoluteFillObject,
     backgroundColor: 'rgba(15, 23, 42, 0.45)',
+  },
+  outsideDismissArea: {
+    flex: 1,
+    width: '100%',
   },
   sheetContainer: {
     backgroundColor: '#FFFFFF',
@@ -15,7 +18,7 @@ export default StyleSheet.create({
     borderTopRightRadius: 24,
     paddingHorizontal: 18,
     paddingTop: 10,
-    paddingBottom: 28,
+    paddingBottom: BOTTOM_SAFE_PAD,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: -4 },
     shadowOpacity: 0.16,
@@ -28,13 +31,25 @@ export default StyleSheet.create({
     borderRadius: 3,
     backgroundColor: '#D1D5DB',
     alignSelf: 'center',
+    marginBottom: 10,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     marginBottom: 14,
+    gap: 12,
   },
   sheetTitle: {
+    flex: 1,
     fontSize: 18,
     fontWeight: '800',
     color: '#111827',
-    marginBottom: 14,
+  },
+  headerActionsGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
   fieldLabel: {
     fontSize: 13,
@@ -58,17 +73,10 @@ export default StyleSheet.create({
     color: '#DC2626',
     fontWeight: '500',
   },
-  buttonsRow: {
-    marginTop: 18,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    gap: 12,
-  },
   cancelIconBtn: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: '#F3F4F6',
     borderWidth: 1,
     borderColor: '#E5E7EB',
@@ -76,9 +84,9 @@ export default StyleSheet.create({
     justifyContent: 'center',
   },
   saveIconBtn: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: '#111827',
     alignItems: 'center',
     justifyContent: 'center',
@@ -91,5 +99,59 @@ export default StyleSheet.create({
   },
   btnPressed: {
     opacity: 0.75,
+  },
+  shareToggleRow: {
+    marginTop: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  shareToggleLeft: {
+    flex: 1,
+    marginRight: 10,
+  },
+  shareToggleTitle: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#111827',
+  },
+  shareToggleSub: {
+    fontSize: 11.5,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  friendsSection: {
+    marginTop: 12,
+  },
+  friendsChipsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  friendChip: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: '#F3F4F6',
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+  },
+  friendChipSelected: {
+    backgroundColor: '#DBEAFE',
+    borderColor: '#2563EB',
+  },
+  friendChipText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#374151',
+  },
+  friendChipTextSelected: {
+    color: '#1D4ED8',
   },
 });

@@ -5,6 +5,7 @@ import {
   extractTikTokIdFromUrlString,
   fetchFacebookMetadata,
   fetchInstagramMetadata,
+  fetchRedditMetadata,
   fetchTikTokMetadata,
   fetchXMetadata,
   fetchYouTubeOEmbed,
@@ -21,6 +22,7 @@ export const PLATFORM_THEME = {
   x: { label: 'X', color: '#0F172A' },
   tiktok: { label: 'TikTok', color: '#111827' },
   instagram: { label: 'Instagram', color: '#E1306C' },
+  reddit: { label: 'Reddit', color: '#FF4500' },
   other: { label: 'Web', color: '#0D9488' },
 };
 
@@ -36,7 +38,37 @@ function getDailymotionFallbackThumb(urlStr = '') {
 }
 
 function unwrapAndroidIntentFallbackUrl(navUrl = '') {
-  if (!navUrl.startsWith('intent://')) return navUrl;
+  if (!navUrl.startsWith('intent://') && !navUrl.startsWith('fb://')) {
+    return navUrl;
+  }
+
+  // 1. Extraer ID directo de Reel o Video en deep links nativos `intent://reel/123` o `fb://reel/123`
+  const directReelMatch = navUrl.match(
+    /^(?:intent|fb):\/\/reels?\/([0-9a-zA-Z_-]{6,30})/i
+  );
+  if (directReelMatch && directReelMatch[1]) {
+    return `https://www.facebook.com/reel/${directReelMatch[1]}`;
+  }
+
+  const directVideoMatch = navUrl.match(
+    /^(?:intent|fb):\/\/(?:video|watch)\/?(?:\?v=)?([0-9]{8,24})/i
+  );
+  if (directVideoMatch && directVideoMatch[1]) {
+    return `https://www.facebook.com/watch/?v=${directVideoMatch[1]}`;
+  }
+
+  // 2. Extraer parámetro `href=` usado en `fb://facewebmodal/f?href=...`
+  const hrefMatch = navUrl.match(/[?&]href=([^;&#]+)/i);
+  if (hrefMatch && hrefMatch[1]) {
+    try {
+      const decodedHref = decodeURIComponent(hrefMatch[1]);
+      if (/^https?:\/\//i.test(decodedHref)) {
+        return decodedHref;
+      }
+    } catch {}
+  }
+
+  // 3. Respaldo S.browser_fallback_url
   const fallbackMatch = navUrl.match(/S\.browser_fallback_url=([^;&]+)/i);
   if (fallbackMatch && fallbackMatch[1]) {
     try {
@@ -45,6 +77,7 @@ function unwrapAndroidIntentFallbackUrl(navUrl = '') {
       return '';
     }
   }
+
   return '';
 }
 
@@ -58,7 +91,17 @@ function extractResolvedFacebookUrlFromNav(navUrl = '') {
       (u.pathname.includes('/login') || u.pathname.includes('/checkpoint')) &&
       u.searchParams.get('next')
     ) {
-      return extractResolvedFacebookUrlFromNav(u.searchParams.get('next'));
+      const nextParam = u.searchParams.get('next');
+      const fullNext = nextParam.startsWith('http')
+        ? nextParam
+        : `https://www.facebook.com${nextParam}`;
+      return extractResolvedFacebookUrlFromNav(fullNext);
+    }
+
+    const reelInQuery =
+      u.searchParams.get('reel_id') || u.searchParams.get('video_id');
+    if (reelInQuery && /^\d{8,24}$/.test(reelInQuery)) {
+      return `https://www.facebook.com/reel/${reelInQuery}`;
     }
 
     const normalized = normalizeFacebookCanonicalUrl(u.toString());
@@ -114,6 +157,7 @@ export default function useResolvedMedia(rawUrl, fallbackTitle = null) {
   const isFacebook = item.platform === 'facebook';
   const isTikTok = item.platform === 'tiktok';
   const isInstagram = item.platform === 'instagram';
+  const isReddit = item.platform === 'reddit';
 
   const [isVertical, setIsVertical] = useState(Boolean(item.isVertical));
   const [resolvedUrl, setResolvedUrl] = useState(item.cleanUrl);
@@ -121,21 +165,26 @@ export default function useResolvedMedia(rawUrl, fallbackTitle = null) {
   const [igMediaType, setIgMediaType] = useState(item.igMediaType || 'reel');
   const [loadingMeta, setLoadingMeta] = useState(false);
 
+  // En Facebook con redirección (/share/r/, /share/v/, /stories/, fb.watch) arrancamos la resolución WebView en paralelo desde t=0ms
   const [resolveStage, setResolveStage] = useState(
-    (isFacebook || isTikTok || isInstagram) && item.needsRedirectResolution
+    isFacebook && item.needsRedirectResolution
+      ? 'webview_redirect'
+      : (isTikTok || isInstagram) && item.needsRedirectResolution
       ? 'fetching'
       : 'ready'
   );
   const redirectTimerRef = useRef(null);
 
   const [oembedState, setOembedState] = useState({
-    searching: isExternal && !item.directIframeSrc,
+    searching: (isExternal || isReddit) && !item.directIframeSrc,
     found: Boolean(item.directIframeSrc),
-    resolvedPath: item.directIframeSrc ? 'B' : 'SEARCHING',
+    resolvedPath: item.directIframeSrc ? (isReddit ? 'A' : 'B') : 'SEARCHING',
     requiresFacadeBeforePlay: Boolean(
-      item.directIframeSrc && isAutoplayingOEmbedProvider(item.directIframeSrc)
+      !isReddit &&
+        item.directIframeSrc &&
+        isAutoplayingOEmbedProvider(item.directIframeSrc)
     ),
-    providerName: null,
+    providerName: isReddit ? 'Reddit' : null,
     providerOrigin: PLAYER_ORIGIN,
     iframeSrc: item.directIframeSrc || null,
     oembedHtml: null,
@@ -153,6 +202,7 @@ export default function useResolvedMedia(rawUrl, fallbackTitle = null) {
       item.platform === 'x' ||
       (item.platform === 'tiktok' && !item.isPhotoPost) ||
       item.platform === 'instagram' ||
+      item.platform === 'reddit' ||
       isExternal,
   });
 
@@ -181,10 +231,10 @@ export default function useResolvedMedia(rawUrl, fallbackTitle = null) {
     setResolvedMediaId(item.videoId || null);
     setIgMediaType(item.igMediaType || 'reel');
     setResolveStage(
-      (item.platform === 'facebook' ||
-        item.platform === 'tiktok' ||
-        item.platform === 'instagram') &&
-        item.needsRedirectResolution
+      item.platform === 'facebook' && item.needsRedirectResolution
+        ? 'webview_redirect'
+        : (item.platform === 'tiktok' || item.platform === 'instagram') &&
+          item.needsRedirectResolution
         ? 'fetching'
         : 'ready'
     );
@@ -212,26 +262,32 @@ export default function useResolvedMedia(rawUrl, fallbackTitle = null) {
       fetchFacebookMetadata(item.originalUrl || item.cleanUrl, item.isVertical).then(
         (res) => {
           if (!isMounted) return;
-          const nextUrl = res.resolvedUrl || item.cleanUrl;
-          setResolvedUrl(nextUrl);
-          setIsVertical(Boolean(res.isVertical));
-          setMetadata({
-            title:
-              res.title ||
-              fallbackTitle ||
-              (res.isVertical ? 'Reel de Facebook' : 'Video de Facebook'),
-            description: res.authorName || 'Compartido desde Facebook',
-            authorName: res.authorName || null,
-            thumbnailUrl: res.thumbnailUrl || null,
-            canEmbed: true,
-          });
-          setLoadingMeta(false);
-
-          if (item.needsRedirectResolution && !res.isResolvedCanonical) {
-            setResolveStage('webview_redirect');
-          } else {
+          if (res.isResolvedCanonical && res.resolvedUrl) {
+            if (redirectTimerRef.current) {
+              clearTimeout(redirectTimerRef.current);
+              redirectTimerRef.current = null;
+            }
+            setResolvedUrl(res.resolvedUrl);
+            setResolveStage('ready');
+          } else if (!item.needsRedirectResolution) {
+            setResolvedUrl(res.resolvedUrl || item.cleanUrl);
             setResolveStage('ready');
           }
+          if (res.isVertical) {
+            setIsVertical(true);
+          }
+          setMetadata((prev) => ({
+            title:
+              res.title ||
+              prev.title ||
+              fallbackTitle ||
+              (res.isVertical ? 'Reel de Facebook' : 'Video de Facebook'),
+            description: res.authorName || prev.description || 'Compartido desde Facebook',
+            authorName: res.authorName || prev.authorName || null,
+            thumbnailUrl: res.thumbnailUrl || prev.thumbnailUrl || null,
+            canEmbed: true,
+          }));
+          setLoadingMeta(false);
         }
       );
     } else if (item.platform === 'x') {
@@ -240,13 +296,15 @@ export default function useResolvedMedia(rawUrl, fallbackTitle = null) {
         if (!isMounted) return;
         if (res.tweetId) setResolvedMediaId(res.tweetId);
         if (res.resolvedUrl) setResolvedUrl(res.resolvedUrl);
+        if (typeof res.isVertical === 'boolean') setIsVertical(res.isVertical);
         const author =
           res.authorName || (item.authorHandle ? `@${item.authorHandle}` : null);
         setMetadata({
           title: res.title || fallbackTitle || 'Publicación en X',
           description: author ? `Publicado por ${author}` : 'Compartido desde X',
           authorName: author,
-          thumbnailUrl: null,
+          thumbnailUrl: res.thumbnailUrl || null,
+          directVideoUrl: res.directVideoUrl || null,
           canEmbed: res.canEmbed,
         });
         setLoadingMeta(false);
@@ -304,6 +362,66 @@ export default function useResolvedMedia(rawUrl, fallbackTitle = null) {
           setResolveStage('ready');
         }
       });
+    } else if (item.platform === 'reddit') {
+      if (item.directIframeSrc) {
+        setOembedState({
+          searching: false,
+          found: true,
+          resolvedPath: 'A',
+          requiresFacadeBeforePlay: false,
+          providerName: 'Reddit',
+          providerOrigin: PLAYER_ORIGIN,
+          iframeSrc: item.directIframeSrc,
+          oembedHtml: null,
+          compactHeight: null,
+        });
+        setMetadata({
+          title: fallbackTitle || 'Video de Reddit',
+          description: item.subreddit || 'Compartido desde Reddit',
+          authorName: null,
+          thumbnailUrl: null,
+          canEmbed: true,
+        });
+        setLoadingMeta(false);
+      } else {
+        setLoadingMeta(true);
+        setOembedState((prev) => ({
+          ...prev,
+          searching: true,
+          found: false,
+          resolvedPath: 'SEARCHING',
+        }));
+        fetchRedditMetadata(
+          item.originalUrl || item.cleanUrl,
+          item.videoId,
+          item.subreddit
+        ).then((res) => {
+          if (!isMounted) return;
+          if (res.resolvedUrl) setResolvedUrl(res.resolvedUrl);
+          if (res.postId) setResolvedMediaId(res.postId);
+          setIsVertical(Boolean(res.isVertical));
+          setOembedState({
+            searching: false,
+            found: Boolean(res.oembedHtml || res.iframeSrc),
+            resolvedPath: 'A',
+            requiresFacadeBeforePlay: false,
+            providerName: 'Reddit',
+            providerOrigin: PLAYER_ORIGIN,
+            iframeSrc: res.iframeSrc || null,
+            oembedHtml: res.oembedHtml || null,
+            compactHeight: null,
+          });
+          setMetadata({
+            title: res.title || fallbackTitle || 'Publicación en Reddit',
+            description: res.description || 'Compartido desde Reddit',
+            authorName: res.authorName || null,
+            thumbnailUrl: res.thumbnailUrl || null,
+            directVideoUrl: res.directVideoUrl || null,
+            canEmbed: res.canEmbed,
+          });
+          setLoadingMeta(false);
+        });
+      }
     } else if (item.directIframeSrc) {
       let directOrigin = PLAYER_ORIGIN;
       try {
@@ -494,8 +612,8 @@ export default function useResolvedMedia(rawUrl, fallbackTitle = null) {
     (isExternal && oembedState.found && oembedState.requiresFacadeBeforePlay);
 
   const isPreloadedEmbedPlatform =
-    isFacebook ||
-    item.platform === 'x' ||
+    (isFacebook && !metadata.thumbnailUrl) ||
+    (item.platform === 'x' && !metadata.directVideoUrl && !metadata.thumbnailUrl && !loadingMeta) ||
     isTikTok ||
     isInstagram ||
     (isExternal &&

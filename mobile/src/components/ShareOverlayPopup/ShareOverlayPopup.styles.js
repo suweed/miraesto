@@ -1,18 +1,21 @@
-import { StyleSheet } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
+
+const BOTTOM_SAFE_PAD = Platform.OS === 'android' ? 46 : 30;
 
 export default StyleSheet.create({
   modalRoot: {
     flex: 1,
     justifyContent: 'flex-end',
-  },
-  // Velo traslúcido sobre la red social de origen (en Android APK transparente deja ver TikTok/YouTube detrás)
-  translucentScrim: {
-    ...StyleSheet.absoluteFillObject,
     backgroundColor: 'rgba(15, 23, 42, 0.52)',
+  },
+  outsideDismissArea: {
+    flex: 1,
+    width: '100%',
   },
   // En modo simulación de Expo Go ocultamos MiraEsto por completo para replicar que sigues dentro de la red social
   simulatedExternalScreen: {
-    ...StyleSheet.absoluteFillObject,
+    flex: 1,
+    width: '100%',
     backgroundColor: '#090D16',
     paddingTop: 58,
     paddingHorizontal: 20,
@@ -71,7 +74,7 @@ export default StyleSheet.create({
     borderTopRightRadius: 24,
     paddingTop: 10,
     paddingHorizontal: 18,
-    paddingBottom: 26,
+    paddingBottom: BOTTOM_SAFE_PAD,
     maxHeight: '78%',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: -4 },
@@ -85,18 +88,25 @@ export default StyleSheet.create({
     borderRadius: 3,
     backgroundColor: '#D1D5DB',
     alignSelf: 'center',
-    marginBottom: 12,
+    marginBottom: 10,
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 10,
+    marginBottom: 12,
+    gap: 10,
   },
   brandMiniRow: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+  },
+  headerActionsGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
   brandBadge: {
     width: 26,
@@ -246,18 +256,11 @@ export default StyleSheet.create({
     color: '#065F46',
   },
 
-  // Botones solo con icono (Cancelar ✕ y Guardar disquete)
-  actionsRow: {
-    marginTop: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    gap: 12,
-  },
+  // Botones solo con icono en el encabezado (Cancelar ✕ y Guardar disquete)
   cancelIconBtn: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: '#F3F4F6',
     borderWidth: 1,
     borderColor: '#E5E7EB',
@@ -265,9 +268,9 @@ export default StyleSheet.create({
     justifyContent: 'center',
   },
   saveIconBtn: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: '#111827',
     alignItems: 'center',
     justifyContent: 'center',
@@ -286,7 +289,7 @@ export default StyleSheet.create({
     borderTopRightRadius: 24,
     paddingTop: 10,
     paddingHorizontal: 18,
-    paddingBottom: 26,
+    paddingBottom: BOTTOM_SAFE_PAD,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: -4 },
     shadowOpacity: 0.18,

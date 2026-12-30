@@ -108,3 +108,64 @@ export function ResetIcon({ color = '#374151' }) {
     </View>
   );
 }
+
+export function CheckIcon({ color = '#FFFFFF' }) {
+  return (
+    <View style={styles.iconBox}>
+      <View style={[styles.checkMark, { borderColor: color }]} />
+    </View>
+  );
+}
+
+export function UserIcon({ color = '#374151' }) {
+  return (
+    <View style={styles.iconBox}>
+      <View style={[styles.userHead, { borderColor: color }]} />
+      <View style={[styles.userShoulders, { borderColor: color }]} />
+    </View>
+  );
+}
+
+export function UsersIcon({ color = '#1D4ED8' }) {
+  return (
+    <View style={styles.iconBox}>
+      <View style={[styles.usersBackHead, { borderColor: color }]} />
+      <View style={[styles.usersFrontHead, { borderColor: color }]} />
+      <View style={[styles.usersFrontShoulders, { borderColor: color }]} />
+    </View>
+  );
+}
+
+export function LogoutIcon({ color = '#DC2626' }) {
+  return (
+    <View style={styles.iconBox}>
+      <View style={[styles.logoutDoor, { borderColor: color }]} />
+      <View style={[styles.logoutShaft, { backgroundColor: color }]} />
+      <View
+        style={[
+          styles.logoutHead,
+          { borderTopColor: color, borderRightColor: color },
+        ]}
+      />
+    </View>
+  );
+}
+
+export function SearchIcon({ color = '#FFFFFF' }) {
+  return (
+    <View style={styles.iconBox}>
+      <View style={[styles.searchLens, { borderColor: color }]} />
+      <View style={[styles.searchHandle, { backgroundColor: color }]} />
+    </View>
+  );
+}
+
+export function BellIcon({ color = '#6B7280' }) {
+  return (
+    <View style={styles.iconBox}>
+      <View style={[styles.bellBody, { borderColor: color }]} />
+      <View style={[styles.bellBase, { backgroundColor: color }]} />
+      <View style={[styles.bellClapper, { backgroundColor: color }]} />
+    </View>
+  );
+}

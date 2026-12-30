@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import {
   CloseIcon,
@@ -6,6 +6,8 @@ import {
   ResetIcon,
   SaveDiskIcon,
 } from '../ActionIcons/ActionIcons';
+import { useTheme } from '../../context/ThemeContext';
+import { useLoading } from '../../context/LoadingContext';
 import styles from './FeedFilterSheet.styles';
 
 const MONTHS_SHORT_ES = [
@@ -103,6 +105,7 @@ export function countActiveFeedFilters(filters, { includeList = true } = {}) {
 }
 
 export function FilterTriggerButton({ activeCount = 0, onPress }) {
+  const { colors } = useTheme();
   const isActive = activeCount > 0;
   return (
     <Pressable
@@ -111,11 +114,17 @@ export function FilterTriggerButton({ activeCount = 0, onPress }) {
       onPress={onPress}
       style={({ pressed }) => [
         styles.filterTriggerBtn,
-        isActive && styles.filterTriggerBtnActive,
+        { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+        isActive && {
+          backgroundColor: colors.accent,
+          borderColor: colors.accent,
+        },
         pressed && styles.btnPressed,
       ]}
     >
-      <FilterIcon color={isActive ? '#FFFFFF' : '#1F2937'} />
+      <FilterIcon
+        color={isActive ? colors.accentText || '#FFFFFF' : colors.icon}
+      />
       {isActive && (
         <View style={styles.activeBadgeDot}>
           <Text style={styles.activeBadgeText}>{activeCount}</Text>
@@ -219,9 +228,12 @@ export default function FeedFilterSheet({
   visible,
   lists = [],
   filters = DEFAULT_FEED_FILTERS,
+  showListSelector = true,
   onApply,
   onClose,
 }) {
+  const { colors, isDark } = useTheme();
+  const { withLoader } = useLoading();
   const [draftListId, setDraftListId] = useState(null);
   const [draftSortOrder, setDraftSortOrder] = useState('desc');
   const [draftDateFrom, setDraftDateFrom] = useState(null);
@@ -235,27 +247,36 @@ export default function FeedFilterSheet({
     return { year: now.getFullYear(), month: now.getMonth() };
   });
 
+  const syncDraftFromAppliedFilters = useCallback(() => {
+    const normalizedList =
+      filters?.listId && filters.listId !== 'all' ? filters.listId : null;
+    setDraftListId(normalizedList);
+    setDraftSortOrder(filters?.sortOrder === 'asc' ? 'asc' : 'desc');
+    setDraftDateFrom(filters?.dateFrom || null);
+    setDraftDateTo(filters?.dateTo || null);
+    setListDropdownOpen(false);
+    setEditingDateBound(null);
+
+    const refYmd = filters?.dateFrom || filters?.dateTo;
+    if (refYmd && /^\d{4}-\d{2}-\d{2}$/.test(refYmd)) {
+      const [y, m] = refYmd.split('-').map(Number);
+      setCalendarCursor({ year: y, month: m - 1 });
+    } else {
+      const now = new Date();
+      setCalendarCursor({ year: now.getFullYear(), month: now.getMonth() });
+    }
+  }, [filters]);
+
   useEffect(() => {
     if (visible) {
-      const normalizedList =
-        filters?.listId && filters.listId !== 'all' ? filters.listId : null;
-      setDraftListId(normalizedList);
-      setDraftSortOrder(filters?.sortOrder === 'asc' ? 'asc' : 'desc');
-      setDraftDateFrom(filters?.dateFrom || null);
-      setDraftDateTo(filters?.dateTo || null);
-      setListDropdownOpen(false);
-      setEditingDateBound(null);
-
-      const refYmd = filters?.dateFrom || filters?.dateTo;
-      if (refYmd && /^\d{4}-\d{2}-\d{2}$/.test(refYmd)) {
-        const [y, m] = refYmd.split('-').map(Number);
-        setCalendarCursor({ year: y, month: m - 1 });
-      } else {
-        const now = new Date();
-        setCalendarCursor({ year: now.getFullYear(), month: now.getMonth() });
-      }
+      syncDraftFromAppliedFilters();
     }
-  }, [visible, filters]);
+  }, [visible, syncDraftFromAppliedFilters]);
+
+  const handleDismissAndReset = () => {
+    syncDraftFromAppliedFilters();
+    onClose();
+  };
 
   const totalAllLinks = useMemo(
     () => lists.reduce((acc, l) => acc + (l.item_count || 0), 0),
@@ -285,7 +306,10 @@ export default function FeedFilterSheet({
     draftDateFrom === last30Range.from && draftDateTo === last30Range.to;
 
   const hasAnyNonDefaultDraft = Boolean(
-    draftListId || draftSortOrder !== 'desc' || draftDateFrom || draftDateTo
+    (showListSelector && draftListId) ||
+      draftSortOrder !== 'desc' ||
+      draftDateFrom ||
+      draftDateTo
   );
 
   const handleOpenBoundCalendar = (bound) => {
@@ -325,7 +349,9 @@ export default function FeedFilterSheet({
   };
 
   const handleResetDraft = () => {
-    setDraftListId(null);
+    if (showListSelector) {
+      setDraftListId(null);
+    }
     setDraftSortOrder('desc');
     setDraftDateFrom(null);
     setDraftDateTo(null);
@@ -333,14 +359,18 @@ export default function FeedFilterSheet({
     setListDropdownOpen(false);
   };
 
-  const handleApply = () => {
-    onApply({
-      listId: draftListId || null,
+  const handleApply = async () => {
+    const nextFilters = {
+      listId: showListSelector ? draftListId || null : filters?.listId || null,
       sortOrder: draftSortOrder,
       dateFrom: draftDateFrom || null,
       dateTo: draftDateTo || null,
-    });
+    };
     onClose();
+    await withLoader('Aplicando filtros...', async () => {
+      onApply(nextFilters);
+      await new Promise((resolve) => setTimeout(resolve, 260));
+    });
   };
 
   return (
@@ -348,16 +378,79 @@ export default function FeedFilterSheet({
       visible={visible}
       transparent
       animationType="slide"
-      onRequestClose={onClose}
+      onRequestClose={handleDismissAndReset}
     >
       <View style={styles.modalRoot}>
-        <Pressable style={styles.backdrop} onPress={onClose} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Cerrar filtros"
+          style={styles.outsideDismissArea}
+          onPress={handleDismissAndReset}
+        />
 
-        <View style={styles.sheetContainer}>
-          <View style={styles.handleBar} />
+        <View
+          style={[
+            styles.sheetContainer,
+            { backgroundColor: colors.surface, borderTopColor: colors.border },
+          ]}
+        >
+          <View
+            style={[styles.handleBar, { backgroundColor: colors.border }]}
+          />
 
           <View style={styles.sheetHeaderRow}>
-            <Text style={styles.sheetTitle}>Filtrar links</Text>
+            <Text style={[styles.sheetTitle, { color: colors.text }]} numberOfLines={1}>
+              Filtrar links
+            </Text>
+
+            <View style={styles.headerActionsGroup}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Restablecer filtros"
+                disabled={!hasAnyNonDefaultDraft}
+                onPress={handleResetDraft}
+                style={({ pressed }) => [
+                  styles.resetIconBtn,
+                  isDark && {
+                    backgroundColor: '#2D1215',
+                    borderColor: '#7F1D1D',
+                  },
+                  !hasAnyNonDefaultDraft && styles.btnDisabled,
+                  pressed && hasAnyNonDefaultDraft && styles.btnPressed,
+                ]}
+              >
+                <ResetIcon color={isDark ? '#EF4444' : '#DC2626'} />
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Cancelar"
+                onPress={handleDismissAndReset}
+                style={({ pressed }) => [
+                  styles.cancelIconBtn,
+                  {
+                    backgroundColor: colors.surfaceMuted,
+                    borderColor: colors.border,
+                  },
+                  pressed && styles.btnPressed,
+                ]}
+              >
+                <CloseIcon color={colors.text} />
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Aplicar filtros"
+                onPress={handleApply}
+                style={({ pressed }) => [
+                  styles.applyIconBtn,
+                  { backgroundColor: colors.accent },
+                  pressed && styles.btnPressed,
+                ]}
+              >
+                <SaveDiskIcon color={colors.accentText || '#FFFFFF'} />
+              </Pressable>
+            </View>
           </View>
 
           <ScrollView
@@ -365,10 +458,13 @@ export default function FeedFilterSheet({
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
           >
-            {/* 1. SELECCIONAR LISTADO O REGRESAR A TODAS */}
+            {/* 1. SELECCIONAR LISTADO O REGRESAR A TODAS (solo en el Feed general de Inicio) */}
+            {showListSelector && (
             <View style={styles.sectionBlock}>
               <View style={styles.sectionLabelRow}>
-                <Text style={styles.sectionLabel}>Lista</Text>
+                <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+                  Lista
+                </Text>
                 {draftListId ? (
                   <Pressable
                     onPress={() => {
@@ -380,7 +476,9 @@ export default function FeedFilterSheet({
                       pressed && styles.btnPressed,
                     ]}
                   >
-                    <Text style={styles.backToAllText}>Todas las listas</Text>
+                    <Text style={[styles.backToAllText, { color: colors.accent }]}>
+                      Todas las listas
+                    </Text>
                   </Pressable>
                 ) : null}
               </View>
@@ -391,28 +489,54 @@ export default function FeedFilterSheet({
                 onPress={() => setListDropdownOpen((prev) => !prev)}
                 style={[
                   styles.selectTrigger,
-                  listDropdownOpen && styles.selectTriggerOpen,
+                  {
+                    backgroundColor: colors.surfaceMuted,
+                    borderColor: listDropdownOpen ? colors.accent : colors.border,
+                  },
                 ]}
               >
                 <View style={styles.selectLeftRow}>
-                  <Text style={styles.selectValueText} numberOfLines={1}>
+                  <Text
+                    style={[styles.selectValueText, { color: colors.text }]}
+                    numberOfLines={1}
+                  >
                     {selectedListObj
                       ? selectedListObj.title
                       : 'Todas las listas'}
                   </Text>
                   {selectedListObj?.is_default ? (
-                    <View style={styles.defaultBadge}>
-                      <Text style={styles.defaultBadgeText}>Por defecto</Text>
+                    <View
+                      style={[
+                        styles.defaultBadge,
+                        { backgroundColor: colors.accentSoft },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.defaultBadgeText,
+                          { color: colors.accent },
+                        ]}
+                      >
+                        Por defecto
+                      </Text>
                     </View>
                   ) : null}
                 </View>
-                <Text style={styles.chevronText}>
+                <Text style={[styles.chevronText, { color: colors.textMuted }]}>
                   {listDropdownOpen ? '▴' : '▾'}
                 </Text>
               </Pressable>
 
               {listDropdownOpen && (
-                <View style={styles.inlineOptionsBox}>
+                <View
+                  style={[
+                    styles.inlineOptionsBox,
+                    {
+                      backgroundColor: colors.surfaceMuted,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                >
                   <Pressable
                     onPress={() => {
                       setDraftListId(null);
@@ -420,21 +544,37 @@ export default function FeedFilterSheet({
                     }}
                     style={[
                       styles.optionRow,
-                      !draftListId && styles.optionRowSelected,
+                      { borderBottomColor: colors.border },
+                      !draftListId && { backgroundColor: colors.accentSoft },
                     ]}
                   >
                     <Text
                       style={[
                         styles.optionTitleText,
-                        !draftListId && styles.optionTitleSelected,
+                        { color: colors.text },
+                        !draftListId && { color: colors.accent, fontWeight: '800' },
                       ]}
                     >
                       Todas las listas
                     </Text>
                     <View style={styles.optionRightRow}>
-                      <Text style={styles.optionCountText}>{totalAllLinks}</Text>
+                      <Text
+                        style={[
+                          styles.optionCountText,
+                          { color: colors.textMuted },
+                        ]}
+                      >
+                        {totalAllLinks}
+                      </Text>
                       {!draftListId && (
-                        <Text style={styles.optionCheckText}>✓</Text>
+                        <Text
+                          style={[
+                            styles.optionCheckText,
+                            { color: colors.accent },
+                          ]}
+                        >
+                          ✓
+                        </Text>
                       )}
                     </View>
                   </Pressable>
@@ -451,34 +591,61 @@ export default function FeedFilterSheet({
                         }}
                         style={[
                           styles.optionRow,
+                          { borderBottomColor: colors.border },
                           isLast && styles.optionRowLast,
-                          isSelected && styles.optionRowSelected,
+                          isSelected && { backgroundColor: colors.accentSoft },
                         ]}
                       >
                         <View style={styles.selectLeftRow}>
                           <Text
                             style={[
                               styles.optionTitleText,
-                              isSelected && styles.optionTitleSelected,
+                              { color: colors.text },
+                              isSelected && {
+                                color: colors.accent,
+                                fontWeight: '800',
+                              },
                             ]}
                             numberOfLines={1}
                           >
                             {list.title}
                           </Text>
                           {list.is_default && (
-                            <View style={styles.defaultBadge}>
-                              <Text style={styles.defaultBadgeText}>
+                            <View
+                              style={[
+                                styles.defaultBadge,
+                                { backgroundColor: colors.accentSoft },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.defaultBadgeText,
+                                  { color: colors.accent },
+                                ]}
+                              >
                                 Por defecto
                               </Text>
                             </View>
                           )}
                         </View>
                         <View style={styles.optionRightRow}>
-                          <Text style={styles.optionCountText}>
+                          <Text
+                            style={[
+                              styles.optionCountText,
+                              { color: colors.textMuted },
+                            ]}
+                          >
                             {list.item_count || 0}
                           </Text>
                           {isSelected && (
-                            <Text style={styles.optionCheckText}>✓</Text>
+                            <Text
+                              style={[
+                                styles.optionCheckText,
+                                { color: colors.accent },
+                              ]}
+                            >
+                              ✓
+                            </Text>
                           )}
                         </View>
                       </Pressable>
@@ -487,11 +654,14 @@ export default function FeedFilterSheet({
                 </View>
               )}
             </View>
+            )}
 
             {/* 2. ORDENAR DE MÁS RECIENTES A MÁS ANTIGUOS */}
             <View style={styles.sectionBlock}>
               <View style={styles.sectionLabelRow}>
-                <Text style={styles.sectionLabel}>Orden</Text>
+                <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+                  Orden
+                </Text>
               </View>
 
               <View style={styles.sortToggleRow}>
@@ -499,13 +669,23 @@ export default function FeedFilterSheet({
                   onPress={() => setDraftSortOrder('desc')}
                   style={[
                     styles.sortOptionBtn,
-                    draftSortOrder === 'desc' && styles.sortOptionBtnActive,
+                    {
+                      backgroundColor: colors.surfaceMuted,
+                      borderColor: colors.border,
+                    },
+                    draftSortOrder === 'desc' && {
+                      backgroundColor: colors.accent,
+                      borderColor: colors.accent,
+                    },
                   ]}
                 >
                   <Text
                     style={[
                       styles.sortOptionText,
-                      draftSortOrder === 'desc' && styles.sortOptionTextActive,
+                      { color: colors.text },
+                      draftSortOrder === 'desc' && {
+                        color: colors.accentText || '#FFFFFF',
+                      },
                     ]}
                   >
                     ↓ Más recientes
@@ -516,13 +696,23 @@ export default function FeedFilterSheet({
                   onPress={() => setDraftSortOrder('asc')}
                   style={[
                     styles.sortOptionBtn,
-                    draftSortOrder === 'asc' && styles.sortOptionBtnActive,
+                    {
+                      backgroundColor: colors.surfaceMuted,
+                      borderColor: colors.border,
+                    },
+                    draftSortOrder === 'asc' && {
+                      backgroundColor: colors.accent,
+                      borderColor: colors.accent,
+                    },
                   ]}
                 >
                   <Text
                     style={[
                       styles.sortOptionText,
-                      draftSortOrder === 'asc' && styles.sortOptionTextActive,
+                      { color: colors.text },
+                      draftSortOrder === 'asc' && {
+                        color: colors.accentText || '#FFFFFF',
+                      },
                     ]}
                   >
                     ↑ Más antiguos
@@ -534,7 +724,9 @@ export default function FeedFilterSheet({
             {/* 3. RANGO DE FECHAS */}
             <View style={styles.sectionBlock}>
               <View style={styles.sectionLabelRow}>
-                <Text style={styles.sectionLabel}>Rango de fechas</Text>
+                <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+                  Rango de fechas
+                </Text>
               </View>
 
               <View style={styles.presetsRow}>
@@ -546,13 +738,23 @@ export default function FeedFilterSheet({
                   }}
                   style={[
                     styles.presetPill,
-                    isAllDatesPreset && styles.presetPillActive,
+                    {
+                      backgroundColor: colors.surfaceMuted,
+                      borderColor: colors.border,
+                    },
+                    isAllDatesPreset && {
+                      backgroundColor: colors.accent,
+                      borderColor: colors.accent,
+                    },
                   ]}
                 >
                   <Text
                     style={[
                       styles.presetPillText,
-                      isAllDatesPreset && styles.presetPillTextActive,
+                      { color: colors.text },
+                      isAllDatesPreset && {
+                        color: colors.accentText || '#FFFFFF',
+                      },
                     ]}
                   >
                     Todas
@@ -567,13 +769,23 @@ export default function FeedFilterSheet({
                   }}
                   style={[
                     styles.presetPill,
-                    isTodayPreset && styles.presetPillActive,
+                    {
+                      backgroundColor: colors.surfaceMuted,
+                      borderColor: colors.border,
+                    },
+                    isTodayPreset && {
+                      backgroundColor: colors.accent,
+                      borderColor: colors.accent,
+                    },
                   ]}
                 >
                   <Text
                     style={[
                       styles.presetPillText,
-                      isTodayPreset && styles.presetPillTextActive,
+                      { color: colors.text },
+                      isTodayPreset && {
+                        color: colors.accentText || '#FFFFFF',
+                      },
                     ]}
                   >
                     Hoy
@@ -588,13 +800,23 @@ export default function FeedFilterSheet({
                   }}
                   style={[
                     styles.presetPill,
-                    isLast7Preset && styles.presetPillActive,
+                    {
+                      backgroundColor: colors.surfaceMuted,
+                      borderColor: colors.border,
+                    },
+                    isLast7Preset && {
+                      backgroundColor: colors.accent,
+                      borderColor: colors.accent,
+                    },
                   ]}
                 >
                   <Text
                     style={[
                       styles.presetPillText,
-                      isLast7Preset && styles.presetPillTextActive,
+                      { color: colors.text },
+                      isLast7Preset && {
+                        color: colors.accentText || '#FFFFFF',
+                      },
                     ]}
                   >
                     Últimos 7 días
@@ -609,13 +831,23 @@ export default function FeedFilterSheet({
                   }}
                   style={[
                     styles.presetPill,
-                    isLast30Preset && styles.presetPillActive,
+                    {
+                      backgroundColor: colors.surfaceMuted,
+                      borderColor: colors.border,
+                    },
+                    isLast30Preset && {
+                      backgroundColor: colors.accent,
+                      borderColor: colors.accent,
+                    },
                   ]}
                 >
                   <Text
                     style={[
                       styles.presetPillText,
-                      isLast30Preset && styles.presetPillTextActive,
+                      { color: colors.text },
+                      isLast30Preset && {
+                        color: colors.accentText || '#FFFFFF',
+                      },
                     ]}
                   >
                     Últimos 30 días
@@ -628,25 +860,47 @@ export default function FeedFilterSheet({
                   onPress={() => handleOpenBoundCalendar('from')}
                   style={[
                     styles.dateFieldBox,
-                    editingDateBound === 'from' && styles.dateFieldBoxEditing,
+                    {
+                      backgroundColor: colors.surfaceMuted,
+                      borderColor:
+                        editingDateBound === 'from'
+                          ? colors.accent
+                          : colors.border,
+                    },
                   ]}
                 >
                   <View style={styles.dateFieldTopRow}>
-                    <Text style={styles.dateFieldCaption}>Desde</Text>
+                    <Text
+                      style={[
+                        styles.dateFieldCaption,
+                        { color: colors.textMuted },
+                      ]}
+                    >
+                      Desde
+                    </Text>
                     {draftDateFrom ? (
                       <Pressable
                         hitSlop={8}
                         onPress={() => setDraftDateFrom(null)}
                         style={styles.dateFieldClearHit}
                       >
-                        <Text style={styles.dateFieldClearText}>✕</Text>
+                        <Text
+                          style={[
+                            styles.dateFieldClearText,
+                            { color: colors.textMuted },
+                          ]}
+                        >
+                          ✕
+                        </Text>
                       </Pressable>
                     ) : null}
                   </View>
                   <Text
                     style={[
                       styles.dateFieldValue,
-                      !draftDateFrom && styles.dateFieldPlaceholder,
+                      {
+                        color: draftDateFrom ? colors.text : colors.textMuted,
+                      },
                     ]}
                   >
                     {draftDateFrom
@@ -659,25 +913,47 @@ export default function FeedFilterSheet({
                   onPress={() => handleOpenBoundCalendar('to')}
                   style={[
                     styles.dateFieldBox,
-                    editingDateBound === 'to' && styles.dateFieldBoxEditing,
+                    {
+                      backgroundColor: colors.surfaceMuted,
+                      borderColor:
+                        editingDateBound === 'to'
+                          ? colors.accent
+                          : colors.border,
+                    },
                   ]}
                 >
                   <View style={styles.dateFieldTopRow}>
-                    <Text style={styles.dateFieldCaption}>Hasta</Text>
+                    <Text
+                      style={[
+                        styles.dateFieldCaption,
+                        { color: colors.textMuted },
+                      ]}
+                    >
+                      Hasta
+                    </Text>
                     {draftDateTo ? (
                       <Pressable
                         hitSlop={8}
                         onPress={() => setDraftDateTo(null)}
                         style={styles.dateFieldClearHit}
                       >
-                        <Text style={styles.dateFieldClearText}>✕</Text>
+                        <Text
+                          style={[
+                            styles.dateFieldClearText,
+                            { color: colors.textMuted },
+                          ]}
+                        >
+                          ✕
+                        </Text>
                       </Pressable>
                     ) : null}
                   </View>
                   <Text
                     style={[
                       styles.dateFieldValue,
-                      !draftDateTo && styles.dateFieldPlaceholder,
+                      {
+                        color: draftDateTo ? colors.text : colors.textMuted,
+                      },
                     ]}
                   >
                     {draftDateTo ? formatYmdHumanEs(draftDateTo) : 'Sin límite'}
@@ -686,18 +962,38 @@ export default function FeedFilterSheet({
               </View>
 
               {editingDateBound && (
-                <View style={styles.calendarCard}>
+                <View
+                  style={[
+                    styles.calendarCard,
+                    {
+                      backgroundColor: colors.surfaceMuted,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                >
                   <View style={styles.calendarHeaderRow}>
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel="Mes anterior"
                       onPress={() => shiftCalendarMonth(-1)}
-                      style={styles.calNavBtn}
+                      style={[
+                        styles.calNavBtn,
+                        {
+                          backgroundColor: colors.surface,
+                          borderColor: colors.border,
+                        },
+                      ]}
                     >
-                      <Text style={styles.calNavGlyph}>‹</Text>
+                      <Text
+                        style={[styles.calNavGlyph, { color: colors.text }]}
+                      >
+                        ‹
+                      </Text>
                     </Pressable>
 
-                    <Text style={styles.calMonthTitle}>
+                    <Text
+                      style={[styles.calMonthTitle, { color: colors.text }]}
+                    >
                       {`${MONTHS_FULL_ES[calendarCursor.month]} ${
                         calendarCursor.year
                       }`}
@@ -707,15 +1003,31 @@ export default function FeedFilterSheet({
                       accessibilityRole="button"
                       accessibilityLabel="Mes siguiente"
                       onPress={() => shiftCalendarMonth(1)}
-                      style={styles.calNavBtn}
+                      style={[
+                        styles.calNavBtn,
+                        {
+                          backgroundColor: colors.surface,
+                          borderColor: colors.border,
+                        },
+                      ]}
                     >
-                      <Text style={styles.calNavGlyph}>›</Text>
+                      <Text
+                        style={[styles.calNavGlyph, { color: colors.text }]}
+                      >
+                        ›
+                      </Text>
                     </Pressable>
                   </View>
 
                   <View style={styles.calWeekRow}>
                     {WEEKDAYS_ES.map((wd) => (
-                      <Text key={wd} style={styles.calWeekDayText}>
+                      <Text
+                        key={wd}
+                        style={[
+                          styles.calWeekDayText,
+                          { color: colors.textMuted },
+                        ]}
+                      >
                         {wd}
                       </Text>
                     ))}
@@ -735,9 +1047,6 @@ export default function FeedFilterSheet({
                       const isStart = draftDateFrom === cell.ymd;
                       const isEnd = draftDateTo === cell.ymd;
                       const isEndpoint = isStart || isEnd;
-                      const isActiveTarget =
-                        (editingDateBound === 'from' && isStart) ||
-                        (editingDateBound === 'to' && isEnd);
                       const isInRange =
                         !isEndpoint &&
                         Boolean(
@@ -753,18 +1062,23 @@ export default function FeedFilterSheet({
                           onPress={() => handlePickCalendarDay(cell.ymd)}
                           style={[
                             styles.calDayCell,
-                            isInRange && styles.calDayInRange,
-                            isEndpoint &&
-                              (isActiveTarget
-                                ? styles.calDayEndpointBlue
-                                : styles.calDayEndpoint),
+                            isInRange && {
+                              backgroundColor: colors.accentSoft,
+                            },
+                            isEndpoint && {
+                              backgroundColor: colors.accent,
+                            },
                           ]}
                         >
                           <Text
                             style={[
                               styles.calDayText,
-                              isInRange && styles.calDayTextInRange,
-                              isEndpoint && styles.calDayTextEndpoint,
+                              { color: colors.text },
+                              isInRange && { color: colors.accent },
+                              isEndpoint && {
+                                color: colors.accentText || '#FFFFFF',
+                                fontWeight: '800',
+                              },
                             ]}
                           >
                             {cell.day}
@@ -777,49 +1091,6 @@ export default function FeedFilterSheet({
               )}
             </View>
           </ScrollView>
-
-          {/* BOTONES DE ACCIÓN SOLO CON ICONOS */}
-          <View style={styles.footerActionsRow}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Restablecer filtros"
-              disabled={!hasAnyNonDefaultDraft}
-              onPress={handleResetDraft}
-              style={({ pressed }) => [
-                styles.resetIconBtn,
-                !hasAnyNonDefaultDraft && styles.btnDisabled,
-                pressed && hasAnyNonDefaultDraft && styles.btnPressed,
-              ]}
-            >
-              <ResetIcon color="#DC2626" />
-            </Pressable>
-
-            <View style={styles.rightButtonsGroup}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Cancelar"
-                onPress={onClose}
-                style={({ pressed }) => [
-                  styles.cancelIconBtn,
-                  pressed && styles.btnPressed,
-                ]}
-              >
-                <CloseIcon color="#374151" />
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Aplicar filtros"
-                onPress={handleApply}
-                style={({ pressed }) => [
-                  styles.applyIconBtn,
-                  pressed && styles.btnPressed,
-                ]}
-              >
-                <SaveDiskIcon color="#FFFFFF" />
-              </Pressable>
-            </View>
-          </View>
         </View>
       </View>
     </Modal>

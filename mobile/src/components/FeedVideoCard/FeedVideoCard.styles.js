@@ -14,6 +14,14 @@ export default StyleSheet.create({
     shadowRadius: 8,
     elevation: 2,
   },
+  topMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    gap: 8,
+  },
   footer: {
     paddingHorizontal: 14,
     paddingTop: 12,
@@ -70,6 +78,11 @@ export default StyleSheet.create({
   },
   listPillTextDefault: {
     color: '#1D4ED8',
+  },
+  authorTag: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#4F46E5',
   },
   dateText: {
     fontSize: 11,
@@ -142,6 +155,12 @@ export default StyleSheet.create({
     fontSize: 16,
     fontWeight: '700',
     color: '#1F2937',
+    includeFontPadding: false,
+  },
+  glyphTextLight: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#FFFFFF',
     includeFontPadding: false,
   },
 

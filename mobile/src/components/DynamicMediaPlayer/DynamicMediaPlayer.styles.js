@@ -9,8 +9,7 @@ export default StyleSheet.create({
   // Sección multimedia más grande y protagonista a todo el ancho de la tarjeta
   mediaHorizontal: {
     width: '100%',
-    aspectRatio: 16 / 9.4,
-    minHeight: 224,
+    aspectRatio: 16 / 9,
   },
   mediaVertical: {
     width: '100%',

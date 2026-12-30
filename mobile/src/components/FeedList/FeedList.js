@@ -38,9 +38,13 @@ export default function FeedList({
   fetchNewer = null,
   pageSize = DEFAULT_PAGE_SIZE,
   refreshKey = 0,
+  focusItemId = null,
+  onClearFocusItem = null,
   enableSwipeActions = false,
   onDeleteItem = null,
   onEditItem = null,
+  canDeleteItem = null,
+  canEditItem = null,
   emptyTitle = 'Aún no hay nada por aquí',
   emptyText = 'Los links que guardes en tus listas aparecerán en este feed.',
   endMessage = 'No hay más elementos para mostrar',
@@ -48,6 +52,8 @@ export default function FeedList({
 }) {
   const [items, setItems] = useState([]);
   const [hasMore, setHasMore] = useState(true);
+  const [visibleIds, setVisibleIds] = useState(() => new Set());
+  const [highlightedId, setHighlightedId] = useState(null);
 
   const [initialLoading, setInitialLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -58,6 +64,20 @@ export default function FeedList({
   const requestIdRef = useRef(0);
   const isFetchingRef = useRef(false);
   const itemsRef = useRef([]);
+  const flatListRef = useRef(null);
+  const focusAttemptsRef = useRef(0);
+
+  const viewabilityConfigRef = useRef({
+    itemVisiblePercentThreshold: 20,
+    minimumViewTime: 100,
+  });
+  const onViewableItemsChangedRef = useRef(({ viewableItems }) => {
+    const next = new Set();
+    viewableItems.forEach((v) => {
+      if (v?.item?.id) next.add(v.item.id);
+    });
+    setVisibleIds(next);
+  });
 
   useEffect(() => {
     itemsRef.current = items;
@@ -131,6 +151,40 @@ export default function FeedList({
       }
     }
   }, [fetchPage, pageSize, hasMore, initialLoading, refreshing]);
+
+  // Al abrir desde una notificación, desplazarse al video exacto y resaltarlo brevemente
+  useEffect(() => {
+    if (!focusItemId || initialLoading) return undefined;
+    const idx = items.findIndex((it) => it.id === focusItemId);
+    if (idx !== -1) {
+      const scrollTimer = setTimeout(() => {
+        flatListRef.current?.scrollToIndex({
+          index: idx,
+          animated: true,
+          viewPosition: 0.06,
+        });
+      }, 140);
+      setHighlightedId(focusItemId);
+      focusAttemptsRef.current = 0;
+      if (onClearFocusItem) onClearFocusItem();
+      const clearHighlightTimer = setTimeout(() => {
+        setHighlightedId((curr) => (curr === focusItemId ? null : curr));
+      }, 2800);
+      return () => {
+        clearTimeout(scrollTimer);
+        clearTimeout(clearHighlightTimer);
+      };
+    }
+
+    if (hasMore && !isFetchingRef.current && focusAttemptsRef.current < 5) {
+      focusAttemptsRef.current += 1;
+      loadNextPage();
+    } else if (!hasMore || focusAttemptsRef.current >= 5) {
+      focusAttemptsRef.current = 0;
+      if (onClearFocusItem) onClearFocusItem();
+    }
+    return undefined;
+  }, [focusItemId, initialLoading, items, hasMore, loadNextPage, onClearFocusItem]);
 
   const handleRefresh = useCallback(async () => {
     if (isFetchingRef.current || initialLoading) return;
@@ -230,7 +284,30 @@ export default function FeedList({
     <FlatList
       data={items}
       keyExtractor={(item) => item.id}
+      removeClippedSubviews={false}
+      windowSize={31}
+      ref={flatListRef}
+      initialNumToRender={10}
+      maxToRenderPerBatch={10}
+      viewabilityConfig={viewabilityConfigRef.current}
+      onViewableItemsChanged={onViewableItemsChangedRef.current}
+      onScrollToIndexFailed={(info) => {
+        flatListRef.current?.scrollToOffset({
+          offset: Math.max(0, info.averageItemLength * info.index),
+          animated: true,
+        });
+        setTimeout(() => {
+          flatListRef.current?.scrollToIndex({
+            index: info.index,
+            animated: true,
+            viewPosition: 0.06,
+          });
+        }, 220);
+      }}
       renderItem={({ item }) => {
+        const isCardVisible =
+          visibleIds.size === 0 ? true : visibleIds.has(item.id);
+        const isHighlighted = highlightedId === item.id;
         const card = (
           <FeedVideoCard
             url={item.url}
@@ -238,19 +315,33 @@ export default function FeedList({
             description={item.description}
             listTitle={item.list_title}
             isDefaultList={item.is_default_list}
+            addedByUsername={item.added_by_username}
             createdAt={item.created_at}
+            isVisible={isCardVisible}
+            itemId={item.id}
+            reactionsCount={item.reactions_count}
+            myReaction={item.my_reaction}
+            reactionsSummary={item.reactions_summary}
+            highlighted={isHighlighted}
           />
         );
 
-        if (!enableSwipeActions) {
+        const allowDelete =
+          Boolean(onDeleteItem) &&
+          (typeof canDeleteItem === 'function' ? canDeleteItem(item) : true);
+        const allowEdit =
+          Boolean(onEditItem) &&
+          (typeof canEditItem === 'function' ? canEditItem(item) : true);
+
+        if (!enableSwipeActions || (!allowDelete && !allowEdit)) {
           return card;
         }
 
         return (
           <SwipeableActionRow
             enabled
-            canDelete={Boolean(onDeleteItem)}
-            canEdit={Boolean(onEditItem)}
+            canDelete={allowDelete}
+            canEdit={allowEdit}
             bottomOffset={18}
             borderRadius={18}
             onDelete={() => onDeleteItem && onDeleteItem(item)}
@@ -278,9 +369,6 @@ export default function FeedList({
         />
       }
       showsVerticalScrollIndicator={false}
-      initialNumToRender={3}
-      maxToRenderPerBatch={3}
-      windowSize={7}
       removeClippedSubviews={false}
     />
   );

@@ -1,4 +1,6 @@
-import { StyleSheet } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
+
+const BOTTOM_SAFE_PAD = Platform.OS === 'android' ? 48 : 30;
 
 export default StyleSheet.create({
   // Botón disparador del icono de filtro en barras superiores
@@ -78,18 +80,19 @@ export default StyleSheet.create({
   modalRoot: {
     flex: 1,
     justifyContent: 'flex-end',
-  },
-  backdrop: {
-    ...StyleSheet.absoluteFillObject,
     backgroundColor: 'rgba(15, 23, 42, 0.45)',
   },
+  outsideDismissArea: {
+    flex: 1,
+    width: '100%',
+  },
   sheetContainer: {
-    maxHeight: '86%',
+    maxHeight: '84%',
     backgroundColor: '#FFFFFF',
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     paddingTop: 10,
-    paddingBottom: 24,
+    paddingBottom: BOTTOM_SAFE_PAD,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: -4 },
     shadowOpacity: 0.16,
@@ -102,23 +105,32 @@ export default StyleSheet.create({
     borderRadius: 3,
     backgroundColor: '#D1D5DB',
     alignSelf: 'center',
-    marginBottom: 12,
+    marginBottom: 10,
   },
   sheetHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 18,
-    marginBottom: 8,
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F3F4F6',
+    gap: 10,
   },
   sheetTitle: {
+    flex: 1,
     fontSize: 18,
     fontWeight: '800',
     color: '#111827',
   },
+  headerActionsGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+  },
   scrollBody: {
     paddingHorizontal: 18,
-    paddingBottom: 8,
+    paddingBottom: 14,
   },
 
   sectionBlock: {
@@ -435,26 +447,11 @@ export default StyleSheet.create({
     fontWeight: '800',
   },
 
-  // Botonera inferior solo con iconos
-  footerActionsRow: {
-    marginTop: 14,
-    paddingHorizontal: 18,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: '#F3F4F6',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  rightButtonsGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
+  // Botones de acción en el encabezado (solo iconos)
   resetIconBtn: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: '#FEF2F2',
     borderWidth: 1,
     borderColor: '#FECACA',
@@ -462,9 +459,9 @@ export default StyleSheet.create({
     justifyContent: 'center',
   },
   cancelIconBtn: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: '#F3F4F6',
     borderWidth: 1,
     borderColor: '#E5E7EB',
@@ -472,9 +469,9 @@ export default StyleSheet.create({
     justifyContent: 'center',
   },
   applyIconBtn: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: '#111827',
     alignItems: 'center',
     justifyContent: 'center',

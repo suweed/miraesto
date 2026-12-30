@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -15,6 +16,8 @@ import {
   DEFAULT_LIST_ID,
   updateListItem,
 } from '../../services/feedService';
+import { useTheme } from '../../context/ThemeContext';
+import { useLoading } from '../../context/LoadingContext';
 import styles from './EditLinkSheet.styles';
 
 export default function EditLinkSheet({
@@ -24,32 +27,47 @@ export default function EditLinkSheet({
   onClose,
   onSaved,
 }) {
+  const { colors } = useTheme();
+  const { withLoader } = useLoading();
   const [rawUrl, setRawUrl] = useState('');
   const [selectedListId, setSelectedListId] = useState(DEFAULT_LIST_ID);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [errorMsg, setErrorMsg] = useState(null);
 
-  useEffect(() => {
-    if (item) {
-      setRawUrl(item.url || '');
-      setSelectedListId(item.list_id || DEFAULT_LIST_ID);
-      setTitle(item.title || '');
-      setDescription(item.description || '');
-      setErrorMsg(null);
-    }
-  }, [item, visible]);
+  const resetFormState = useCallback(() => {
+    setRawUrl(item?.url || '');
+    setSelectedListId(item?.list_id || DEFAULT_LIST_ID);
+    setTitle(item?.title || '');
+    setDescription(item?.description || '');
+    setErrorMsg(null);
+  }, [item]);
 
-  const handleSave = () => {
+  useEffect(() => {
+    if (visible) {
+      resetFormState();
+    }
+  }, [visible, resetFormState]);
+
+  const handleDismissAndReset = () => {
+    Keyboard.dismiss();
+    resetFormState();
+    onClose();
+  };
+
+  const handleSave = async () => {
     if (!item) return;
     setErrorMsg(null);
     try {
-      const result = updateListItem(item.id, {
-        rawUrl,
-        listId: selectedListId,
-        title,
-        description,
-      });
+      const result = await withLoader('Guardando cambios...', () =>
+        updateListItem(item.id, {
+          rawUrl,
+          listId: selectedListId,
+          title,
+          description,
+        })
+      );
+      Keyboard.dismiss();
       if (onSaved) onSaved(result);
       onClose();
     } catch (err) {
@@ -62,81 +80,49 @@ export default function EditLinkSheet({
       visible={visible}
       transparent
       animationType="slide"
-      onRequestClose={onClose}
+      onRequestClose={handleDismissAndReset}
     >
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.modalRoot}
       >
-        <Pressable style={styles.backdrop} onPress={onClose} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Cerrar edición"
+          style={styles.outsideDismissArea}
+          onPress={handleDismissAndReset}
+        />
 
-        <View style={styles.sheetContainer}>
-          <View style={styles.handleBar} />
+        <View
+          style={[
+            styles.sheetContainer,
+            { backgroundColor: colors.surface },
+          ]}
+        >
+          <View
+            style={[styles.handleBar, { backgroundColor: colors.border }]}
+          />
 
           <View style={styles.headerRow}>
-            <Text style={styles.sheetTitle}>Editar link</Text>
-          </View>
-
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-          >
-            <Text style={[styles.fieldLabel, styles.firstFieldLabel]}>
-              Enlace
+            <Text style={[styles.sheetTitle, { color: colors.text }]} numberOfLines={1}>
+              Editar link
             </Text>
-            <TextInput
-              style={styles.textInput}
-              value={rawUrl}
-              onChangeText={(txt) => {
-                setErrorMsg(null);
-                setRawUrl(txt);
-              }}
-              placeholder="https://..."
-              placeholderTextColor="#9CA3AF"
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="url"
-            />
 
-            <Text style={styles.fieldLabel}>Lista</Text>
-            <ListSelect
-              lists={lists}
-              selectedListId={selectedListId}
-              onSelectList={setSelectedListId}
-            />
-
-            <Text style={styles.fieldLabel}>Título</Text>
-            <TextInput
-              style={styles.textInput}
-              value={title}
-              onChangeText={setTitle}
-              placeholder="Automático si se deja vacío"
-              placeholderTextColor="#9CA3AF"
-            />
-
-            <Text style={styles.fieldLabel}>Descripción corta</Text>
-            <TextInput
-              style={styles.textInput}
-              value={description}
-              onChangeText={setDescription}
-              placeholder="Nota breve opcional"
-              placeholderTextColor="#9CA3AF"
-            />
-
-            {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
-
-            {/* Acciones solo con icono: Cancelar (✕) y Guardar (✓) */}
-            <View style={styles.buttonsRow}>
+            <View style={styles.headerActionsGroup}>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Cancelar"
-                onPress={onClose}
+                onPress={handleDismissAndReset}
                 style={({ pressed }) => [
                   styles.cancelIconBtn,
+                  {
+                    backgroundColor: colors.surfaceMuted,
+                    borderColor: colors.border,
+                  },
                   pressed && styles.btnPressed,
                 ]}
               >
-                <CloseIcon color="#374151" />
+                <CloseIcon color={colors.text} />
               </Pressable>
 
               <Pressable
@@ -145,12 +131,86 @@ export default function EditLinkSheet({
                 onPress={handleSave}
                 style={({ pressed }) => [
                   styles.saveIconBtn,
+                  { backgroundColor: colors.accent },
                   pressed && styles.btnPressed,
                 ]}
               >
-                <SaveDiskIcon color="#FFFFFF" />
+                <SaveDiskIcon color={colors.accentText || '#FFFFFF'} />
               </Pressable>
             </View>
+          </View>
+
+          <ScrollView
+            contentContainerStyle={styles.scrollContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            <Text style={[styles.fieldLabel, styles.firstFieldLabel, { color: colors.text }]}>
+              Enlace
+            </Text>
+            <TextInput
+              style={[
+                styles.textInput,
+                {
+                  backgroundColor: colors.surfaceMuted,
+                  borderColor: colors.border,
+                  color: colors.text,
+                },
+              ]}
+              value={rawUrl}
+              onChangeText={(txt) => {
+                setErrorMsg(null);
+                setRawUrl(txt);
+              }}
+              placeholder="https://..."
+              placeholderTextColor={colors.textMuted}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+            />
+
+            <Text style={[styles.fieldLabel, { color: colors.text }]}>Lista</Text>
+            <ListSelect
+              lists={lists}
+              selectedListId={selectedListId}
+              onSelectList={setSelectedListId}
+            />
+
+            <Text style={[styles.fieldLabel, { color: colors.text }]}>Título</Text>
+            <TextInput
+              style={[
+                styles.textInput,
+                {
+                  backgroundColor: colors.surfaceMuted,
+                  borderColor: colors.border,
+                  color: colors.text,
+                },
+              ]}
+              value={title}
+              onChangeText={setTitle}
+              placeholder="Automático si se deja vacío"
+              placeholderTextColor={colors.textMuted}
+            />
+
+            <Text style={[styles.fieldLabel, { color: colors.text }]}>
+              Descripción corta
+            </Text>
+            <TextInput
+              style={[
+                styles.textInput,
+                {
+                  backgroundColor: colors.surfaceMuted,
+                  borderColor: colors.border,
+                  color: colors.text,
+                },
+              ]}
+              value={description}
+              onChangeText={setDescription}
+              placeholder="Nota breve opcional"
+              placeholderTextColor={colors.textMuted}
+            />
+
+            {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
           </ScrollView>
         </View>
       </KeyboardAvoidingView>

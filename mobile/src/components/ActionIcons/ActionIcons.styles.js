@@ -201,4 +201,128 @@ export default StyleSheet.create({
     borderBottomWidth: 2,
     transform: [{ rotate: '-15deg' }],
   },
+
+  // Paloma (Aceptar invitación)
+  checkMark: {
+    width: 12,
+    height: 6.5,
+    borderLeftWidth: 2.4,
+    borderBottomWidth: 2.4,
+    transform: [{ rotate: '-45deg' }],
+    marginBottom: 2,
+  },
+
+  // Usuario individual
+  userHead: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    borderWidth: 2,
+    marginBottom: 1.5,
+  },
+  userShoulders: {
+    width: 13,
+    height: 6.5,
+    borderTopLeftRadius: 6.5,
+    borderTopRightRadius: 6.5,
+    borderWidth: 2,
+    borderBottomWidth: 0,
+  },
+
+  // Amigos / Lista compartida
+  usersBackHead: {
+    position: 'absolute',
+    right: 2.5,
+    top: 2.5,
+    width: 5.5,
+    height: 5.5,
+    borderRadius: 2.75,
+    borderWidth: 1.6,
+  },
+  usersFrontHead: {
+    width: 6.5,
+    height: 6.5,
+    borderRadius: 3.25,
+    borderWidth: 1.8,
+    marginRight: 3,
+    marginBottom: 1,
+  },
+  usersFrontShoulders: {
+    width: 12,
+    height: 6,
+    borderTopLeftRadius: 6,
+    borderTopRightRadius: 6,
+    borderWidth: 1.8,
+    borderBottomWidth: 0,
+    marginRight: 3,
+  },
+
+  // Cerrar sesión
+  logoutDoor: {
+    position: 'absolute',
+    left: 2.5,
+    width: 8,
+    height: 14,
+    borderWidth: 2,
+    borderRightWidth: 0,
+    borderTopLeftRadius: 2,
+    borderBottomLeftRadius: 2,
+  },
+  logoutShaft: {
+    width: 9,
+    height: 2,
+    borderRadius: 1,
+    marginLeft: 5,
+  },
+  logoutHead: {
+    position: 'absolute',
+    right: 2.5,
+    width: 6.5,
+    height: 6.5,
+    borderTopWidth: 2,
+    borderRightWidth: 2,
+    transform: [{ rotate: '45deg' }],
+  },
+
+  // Lupa (Buscar)
+  searchLens: {
+    width: 11,
+    height: 11,
+    borderRadius: 5.5,
+    borderWidth: 2,
+    marginRight: 3,
+    marginBottom: 3,
+  },
+  searchHandle: {
+    position: 'absolute',
+    right: 2.5,
+    bottom: 2.5,
+    width: 6.5,
+    height: 2,
+    borderRadius: 1,
+    transform: [{ rotate: '45deg' }],
+  },
+
+  // Campana (Notificaciones)
+  bellBody: {
+    width: 11,
+    height: 11,
+    borderWidth: 1.8,
+    borderBottomWidth: 0,
+    borderTopLeftRadius: 6,
+    borderTopRightRadius: 6,
+    marginBottom: 1,
+  },
+  bellBase: {
+    width: 15,
+    height: 1.8,
+    borderRadius: 1,
+  },
+  bellClapper: {
+    width: 4,
+    height: 2.5,
+    borderBottomLeftRadius: 2,
+    borderBottomRightRadius: 2,
+    marginTop: 1,
+  },
 });

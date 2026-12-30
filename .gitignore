@@ -10,6 +10,7 @@ web-build/
 .env
 .env.*
 *.log
+*firebase-adminsdk*.json
 
 # Sistema operativo
 Thumbs.db

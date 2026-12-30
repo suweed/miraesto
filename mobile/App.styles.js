@@ -26,6 +26,10 @@ export default StyleSheet.create({
     gap: 8,
     flex: 1,
   },
+  brandLogo: {
+    width: 48,
+    height: 30,
+  },
   brandTitle: {
     fontSize: 21,
     fontWeight: '800',

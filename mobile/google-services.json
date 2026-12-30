@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "760860988526",
+    "project_id": "miraesto-2ef0d",
+    "storage_bucket": "miraesto-2ef0d.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:760860988526:android:75834ab4339ea6a3ab027f",
+        "android_client_info": {
+          "package_name": "com.miraesto.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCHdfl_PCkXOgJaOukfpbOdRa4G7C5e0JA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

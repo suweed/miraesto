@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -33,6 +34,10 @@ const SAMPLE_EXTERNAL_SHARES = [
     text: 'https://www.instagram.com/reel/CxOWiQNP2MO/?igsh=MzRlODBiNWFlZA==',
   },
   {
+    app: 'Reddit',
+    text: 'https://www.reddit.com/r/Unexpected/comments/18g8z8p/wait_for_it/',
+  },
+  {
     app: 'X',
     text: 'https://x.com/SpaceX/status/1845542074609004971?s=46',
   },
@@ -56,15 +61,24 @@ export default function ShareOverlayPopup({
 
   const visible = Boolean(pendingShare);
 
+  const resetSelectionState = useCallback(() => {
+    const defaultExists = lists.some((l) => l.id === DEFAULT_LIST_ID);
+    setSelectedListId(
+      defaultExists ? DEFAULT_LIST_ID : lists[0]?.id || DEFAULT_LIST_ID
+    );
+    setSavedListName(null);
+  }, [lists]);
+
   useEffect(() => {
     if (visible) {
-      const defaultExists = lists.some((l) => l.id === DEFAULT_LIST_ID);
-      setSelectedListId(
-        defaultExists ? DEFAULT_LIST_ID : lists[0]?.id || DEFAULT_LIST_ID
-      );
-      setSavedListName(null);
+      resetSelectionState();
     }
-  }, [visible, lists]);
+  }, [visible, resetSelectionState]);
+
+  const handleDismissAndReset = () => {
+    resetSelectionState();
+    onClose();
+  };
 
   const parsedInfo = useMemo(() => {
     if (!pendingShare) return null;
@@ -108,11 +122,14 @@ export default function ShareOverlayPopup({
       visible={visible}
       transparent
       animationType="fade"
-      onRequestClose={onClose}
+      onRequestClose={handleDismissAndReset}
     >
       <View style={styles.modalRoot}>
         {pendingShare.simulatedExternalBackdrop ? (
-          <Pressable style={styles.simulatedExternalScreen} onPress={onClose}>
+          <Pressable
+            style={styles.simulatedExternalScreen}
+            onPress={handleDismissAndReset}
+          >
             <View style={styles.simulatedExternalTopPill}>
               <View
                 style={[
@@ -138,7 +155,10 @@ export default function ShareOverlayPopup({
             </View>
           </Pressable>
         ) : (
-          <Pressable style={styles.translucentScrim} onPress={onClose} />
+          <Pressable
+            style={styles.outsideDismissArea}
+            onPress={handleDismissAndReset}
+          />
         )}
 
         <View style={styles.popupCard}>
@@ -149,8 +169,38 @@ export default function ShareOverlayPopup({
               <View style={styles.brandBadge}>
                 <Text style={styles.brandBadgeLetter}>M</Text>
               </View>
-              <Text style={styles.popupTitle}>Guardar en MiraEsto</Text>
+              <Text style={styles.popupTitle} numberOfLines={1}>
+                Guardar en MiraEsto
+              </Text>
             </View>
+
+            {!savedListName && (
+              <View style={styles.headerActionsGroup}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Cancelar"
+                  onPress={handleDismissAndReset}
+                  style={({ pressed }) => [
+                    styles.cancelIconBtn,
+                    pressed && styles.btnPressed,
+                  ]}
+                >
+                  <CloseIcon color="#374151" />
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Guardar link compartido"
+                  onPress={handleConfirmSave}
+                  style={({ pressed }) => [
+                    styles.saveIconBtn,
+                    pressed && styles.btnPressed,
+                  ]}
+                >
+                  <SaveDiskIcon color="#FFFFFF" />
+                </Pressable>
+              </View>
+            )}
           </View>
 
           <View style={styles.linkPreviewBox}>
@@ -230,32 +280,6 @@ export default function ShareOverlayPopup({
                   );
                 })}
               </ScrollView>
-
-              <View style={styles.actionsRow}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Cancelar"
-                  onPress={onClose}
-                  style={({ pressed }) => [
-                    styles.cancelIconBtn,
-                    pressed && styles.btnPressed,
-                  ]}
-                >
-                  <CloseIcon color="#374151" />
-                </Pressable>
-
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Guardar link compartido"
-                  onPress={handleConfirmSave}
-                  style={({ pressed }) => [
-                    styles.saveIconBtn,
-                    pressed && styles.btnPressed,
-                  ]}
-                >
-                  <SaveDiskIcon color="#FFFFFF" />
-                </Pressable>
-              </View>
             </>
           )}
         </View>
@@ -277,11 +301,23 @@ export function ShareSimulatorLauncherModal({
   const [sourceApp, setSourceApp] = useState(SAMPLE_EXTERNAL_SHARES[0].app);
   const [errorMsg, setErrorMsg] = useState(null);
 
+  const resetSimulatorDraft = useCallback(() => {
+    setRawInput(SAMPLE_EXTERNAL_SHARES[0].text);
+    setSourceApp(SAMPLE_EXTERNAL_SHARES[0].app);
+    setErrorMsg(null);
+  }, []);
+
   useEffect(() => {
     if (visible) {
-      setErrorMsg(null);
+      resetSimulatorDraft();
     }
-  }, [visible]);
+  }, [visible, resetSimulatorDraft]);
+
+  const handleDismissSimulator = () => {
+    Keyboard.dismiss();
+    resetSimulatorDraft();
+    onClose();
+  };
 
   const handleTrigger = () => {
     const ok = onLaunchShare(rawInput, {
@@ -292,6 +328,7 @@ export function ShareSimulatorLauncherModal({
       setErrorMsg('Ingresa o pega un texto con un link válido.');
       return;
     }
+    Keyboard.dismiss();
     onClose();
   };
 
@@ -300,19 +337,56 @@ export function ShareSimulatorLauncherModal({
       visible={visible}
       transparent
       animationType="slide"
-      onRequestClose={onClose}
+      onRequestClose={handleDismissSimulator}
     >
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.modalRoot}
       >
-        <Pressable style={styles.translucentScrim} onPress={onClose} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Cerrar simulador"
+          style={styles.outsideDismissArea}
+          onPress={handleDismissSimulator}
+        />
 
         <View style={styles.simSheetCard}>
           <View style={styles.handleBar} />
-          <Text style={styles.popupTitle}>
-            Simular &quot;Compartir con...&quot; (Expo Go)
-          </Text>
+
+          <View style={styles.headerRow}>
+            <Text style={styles.popupTitle} numberOfLines={1}>
+              Simular &quot;Compartir con...&quot;
+            </Text>
+
+            <View style={styles.headerActionsGroup}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Cerrar simulador"
+                onPress={handleDismissSimulator}
+                style={({ pressed }) => [
+                  styles.cancelIconBtn,
+                  pressed && styles.btnPressed,
+                ]}
+              >
+                <CloseIcon color="#374151" />
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Probar popup de compartir"
+                disabled={!rawInput.trim()}
+                onPress={handleTrigger}
+                style={({ pressed }) => [
+                  styles.saveIconBtn,
+                  !rawInput.trim() && styles.btnDisabled,
+                  pressed && rawInput.trim() && styles.btnPressed,
+                ]}
+              >
+                <Text style={styles.simLaunchGlyph}>↗</Text>
+              </Pressable>
+            </View>
+          </View>
+
           <Text style={styles.simSubtitle}>
             Elige un ejemplo o pega un link copiado desde otra app para ver cómo
             aparecerá el popup flotante sin abrir MiraEsto.
@@ -354,34 +428,6 @@ export function ShareSimulatorLauncherModal({
           {errorMsg ? (
             <Text style={styles.simErrorText}>{errorMsg}</Text>
           ) : null}
-
-          <View style={styles.actionsRow}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Cerrar simulador"
-              onPress={onClose}
-              style={({ pressed }) => [
-                styles.cancelIconBtn,
-                pressed && styles.btnPressed,
-              ]}
-            >
-              <CloseIcon color="#374151" />
-            </Pressable>
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Probar popup de compartir"
-              disabled={!rawInput.trim()}
-              onPress={handleTrigger}
-              style={({ pressed }) => [
-                styles.saveIconBtn,
-                !rawInput.trim() && styles.btnDisabled,
-                pressed && rawInput.trim() && styles.btnPressed,
-              ]}
-            >
-              <Text style={styles.simLaunchGlyph}>↗</Text>
-            </Pressable>
-          </View>
         </View>
       </KeyboardAvoidingView>
     </Modal>

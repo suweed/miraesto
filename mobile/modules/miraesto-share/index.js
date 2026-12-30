@@ -59,3 +59,108 @@ export async function consumeNativeSharedInbox() {
     return [];
   }
 }
+
+export async function hasOverlayPermission() {
+  if (!MiraEstoShareNative?.hasOverlayPermission) return false;
+  try {
+    return Boolean(await MiraEstoShareNative.hasOverlayPermission());
+  } catch {
+    return false;
+  }
+}
+
+export async function requestOverlayPermission() {
+  if (!MiraEstoShareNative?.requestOverlayPermission) return false;
+  try {
+    return Boolean(await MiraEstoShareNative.requestOverlayPermission());
+  } catch {
+    return false;
+  }
+}
+
+export async function hasNotificationPermission() {
+  if (!MiraEstoShareNative?.hasNotificationPermission) return false;
+  try {
+    return Boolean(await MiraEstoShareNative.hasNotificationPermission());
+  } catch {
+    return false;
+  }
+}
+
+export async function requestNotificationPermission() {
+  if (!MiraEstoShareNative?.requestNotificationPermission) return false;
+  try {
+    return Boolean(await MiraEstoShareNative.requestNotificationPermission());
+  } catch {
+    return false;
+  }
+}
+
+export async function showNativeNotification({
+  title,
+  body,
+  type = 'info',
+  listId = null,
+}) {
+  if (!MiraEstoShareNative?.showNativeNotification) return false;
+  try {
+    return Boolean(
+      await MiraEstoShareNative.showNativeNotification(
+        String(title || 'MiraEsto'),
+        String(body || ''),
+        String(type || 'info'),
+        listId ? String(listId) : null
+      )
+    );
+  } catch {
+    return false;
+  }
+}
+
+export async function showOverlayBubbles(groups) {
+  if (!MiraEstoShareNative?.showOverlayBubblesJson) return false;
+  try {
+    return Boolean(
+      await MiraEstoShareNative.showOverlayBubblesJson(
+        JSON.stringify(Array.isArray(groups) ? groups : [])
+      )
+    );
+  } catch {
+    return false;
+  }
+}
+
+export async function hideOverlayBubbles() {
+  if (!MiraEstoShareNative?.hideOverlayBubbles) return false;
+  try {
+    return Boolean(await MiraEstoShareNative.hideOverlayBubbles());
+  } catch {
+    return false;
+  }
+}
+
+export async function setNativeApiAuthConfig(apiBaseUrl, authToken) {
+  if (!MiraEstoShareNative?.setApiAuthConfig) return false;
+  try {
+    return Boolean(
+      await MiraEstoShareNative.setApiAuthConfig(
+        String(apiBaseUrl || ''),
+        String(authToken || '')
+      )
+    );
+  } catch {
+    return false;
+  }
+}
+
+export async function consumeSeenNotificationIds() {
+  if (!MiraEstoShareNative?.consumeSeenNotificationIdsJson) return [];
+  try {
+    const raw = await MiraEstoShareNative.consumeSeenNotificationIdsJson();
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}

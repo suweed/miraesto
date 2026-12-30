@@ -54,7 +54,21 @@ export function extractFirstUrl(rawText = '') {
     }
   }
 
-  // 4. Si viene código oficial de embed de X/Twitter (<blockquote class="twitter-tweet">...<a href=".../status/123">)
+  // 4. Si viene código oficial de embed de Reddit (<blockquote class="reddit-embed-bq">...<a href="https://www.reddit.com/...">)
+  if (/reddit-embed-bq/i.test(trimmed)) {
+    const redditHref = trimmed.match(
+      /href=["'](https?:\/\/(?:www\.|old\.)?reddit\.com\/[^"']+)["']/i
+    );
+    if (redditHref && redditHref[1]) {
+      return {
+        url: decodeHtmlEntities(redditHref[1].trim()),
+        fromIframe: false,
+        fromBlockquote: true,
+      };
+    }
+  }
+
+  // 5. Si viene código oficial de embed de X/Twitter (<blockquote class="twitter-tweet">...<a href=".../status/123">)
   if (/<blockquote/i.test(trimmed) || /twitter-tweet/i.test(trimmed)) {
     const statusInQuote = trimmed.match(
       /https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/[^"'\s<>]+\/status(?:es)?\/\d+[^"'\s<>]*/i
@@ -162,6 +176,16 @@ export function detectPlatform(hostname = '') {
   }
   if (host.includes('facebook.com') || host === 'fb.watch' || host === 'fb.gg') {
     return 'facebook';
+  }
+  if (
+    host === 'reddit.com' ||
+    host.endsWith('.reddit.com') ||
+    host === 'redd.it' ||
+    host.endsWith('.redd.it') ||
+    host === 'redditmedia.com' ||
+    host.endsWith('.redditmedia.com')
+  ) {
+    return 'reddit';
   }
   return 'other';
 }
@@ -278,12 +302,17 @@ export function extractFacebookInfo(urlObj, fromIframe = false) {
   } else if (segments[0] === 'share') {
     const shareType = segments[1];
     videoId = segments[2] || segments[1] || null;
-    if (shareType === 'r') {
+    if (shareType === 'r' || shareType === 's') {
       inputKind = 'fb_share_reel';
       isVertical = true;
     } else {
       inputKind = 'fb_share_video';
     }
+    needsRedirectResolution = true;
+  } else if (segments[0] === 'stories' || targetUrlObj.pathname.includes('/story.php')) {
+    inputKind = 'fb_story_reel';
+    videoId = segments[2] || segments[1] || targetUrlObj.searchParams.get('story_fbid') || null;
+    isVertical = true;
     needsRedirectResolution = true;
   } else if (segments[0] === 'reel' || segments[0] === 'reels') {
     inputKind = fromIframe || unwrappedFromPlugin ? 'fb_iframe_embed' : 'fb_reel';
@@ -485,6 +514,51 @@ export function extractInstagramInfo(
   };
 }
 
+export function extractRedditInfo(
+  urlObj,
+  { fromIframe = false, fromBlockquote = false } = {}
+) {
+  const host = urlObj.hostname.toLowerCase().replace(/^www\./, '');
+  const path = urlObj.pathname;
+
+  const subMatch = path.match(/\/r\/([A-Za-z0-9_]{2,30})/i);
+  const subreddit = subMatch ? `r/${subMatch[1]}` : null;
+
+  const commentsMatch = path.match(/\/comments\/([a-z0-9]{4,12})/i);
+  const shortHostMatch =
+    host === 'redd.it' ? path.match(/^\/([a-z0-9]{4,12})(?:\/|$)/i) : null;
+  const postId =
+    (commentsMatch && commentsMatch[1]) ||
+    (shortHostMatch && shortHostMatch[1]) ||
+    null;
+
+  const isMobileShareLink = /\/s\/[A-Za-z0-9_-]+/i.test(path);
+  const isEmbedHost =
+    fromIframe ||
+    host === 'embed.reddit.com' ||
+    host.endsWith('redditmedia.com');
+
+  let inputKind = 'reddit_post_url';
+  if (isEmbedHost || fromBlockquote) {
+    inputKind = 'reddit_embed_code';
+  } else if (isMobileShareLink || host === 'redd.it' || host === 'v.redd.it') {
+    inputKind = 'reddit_mobile_share';
+  }
+
+  const cleanUrl = urlObj.toString();
+
+  return {
+    postId,
+    subreddit,
+    inputKind,
+    needsRedirectResolution: Boolean(
+      isMobileShareLink || host === 'v.redd.it' || (!postId && !isEmbedHost)
+    ),
+    directIframeSrc: isEmbedHost && fromIframe ? cleanUrl : null,
+    cleanUrl,
+  };
+}
+
 export function parseSharedInput(rawText = '') {
   const { url, fromIframe, fromBlockquote } = extractFirstUrl(rawText);
 
@@ -640,7 +714,27 @@ export function parseSharedInput(rawText = '') {
       };
     }
 
-    // No pertenece a las 5 grandes -> Pasa a Camino B (Autodescubrimiento oEmbed)
+    if (platform === 'reddit') {
+      const rdInfo = extractRedditInfo(urlObj, { fromIframe, fromBlockquote });
+      return {
+        isValid: true,
+        detectionPath: 'A',
+        rawInput: rawText,
+        platform: 'reddit',
+        inputKind: rdInfo.inputKind,
+        isVertical: false,
+        videoId: rdInfo.postId,
+        subreddit: rdInfo.subreddit,
+        needsRedirectResolution: rdInfo.needsRedirectResolution,
+        directIframeSrc: rdInfo.directIframeSrc,
+        originalUrl: url,
+        cleanUrl: rdInfo.cleanUrl,
+        embedUrl: rdInfo.directIframeSrc,
+        thumbnailUrl: null,
+      };
+    }
+
+    // No pertenece a las 6 principales -> Pasa a Camino B (Autodescubrimiento oEmbed)
     // Si el usuario pegó directamente un <iframe src="..."> de un reproductor externo, ya tenemos su src embebible
     return {
       isValid: true,
@@ -1147,6 +1241,75 @@ export async function fetchXMetadata(targetUrl, initialTweetId = null) {
     };
   }
 
+  // 1. Intentar api.fxtwitter.com para obtener el video .mp4 directo y la miniatura limpia (sin tarjeta de post)
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const fxRes = await fetch(`https://api.fxtwitter.com/status/${tweetId}`, {
+      method: 'GET',
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
+    });
+    clearTimeout(timer);
+
+    if (fxRes.ok) {
+      const fxData = await fxRes.json();
+      const tweet = fxData?.tweet || null;
+      if (tweet) {
+        const video = tweet.media?.videos?.[0] || null;
+        const photo = tweet.media?.photos?.[0] || null;
+        const handle = tweet.author?.screen_name || tweet.author?.name || null;
+        const authorName = handle ? `@${handle}` : null;
+        const title = tweet.text ? String(tweet.text).trim() : null;
+
+        if (video?.url || (Array.isArray(video?.formats) && video.formats.length > 0)) {
+          const formats = Array.isArray(video.formats) ? video.formats : [];
+          const mp4Formats = formats
+            .filter(
+              (f) =>
+                f?.url &&
+                (f.container === 'mp4' ||
+                  String(f.content_type || '').includes('mp4') ||
+                  /\.mp4(?:\?|$)/i.test(f.url))
+            )
+            .sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
+          const pickedUrl = mp4Formats[0]?.url || video.url;
+          const w = Number(video.width || 0);
+          const h = Number(video.height || 0);
+          return {
+            tweetId,
+            resolvedUrl: tweet.url || resolvedUrl,
+            title,
+            authorName,
+            thumbnailUrl: video.thumbnail_url || null,
+            directVideoUrl: pickedUrl,
+            isVertical: w > 0 && h > 0 ? h > w : false,
+            canEmbed: true,
+            embedBlockedReason: null,
+          };
+        }
+
+        if (photo?.url) {
+          const w = Number(photo.width || 0);
+          const h = Number(photo.height || 0);
+          return {
+            tweetId,
+            resolvedUrl: tweet.url || resolvedUrl,
+            title,
+            authorName,
+            thumbnailUrl: photo.url,
+            directVideoUrl: null,
+            isVertical: w > 0 && h > 0 ? h > w : false,
+            canEmbed: false,
+            embedBlockedReason: null,
+          };
+        }
+      }
+    }
+  } catch {
+    // Continuar con oEmbed oficial como respaldo
+  }
+
   try {
     const oembedTarget = `https://twitter.com/i/status/${tweetId}`;
     const endpoint = `https://publish.twitter.com/oembed?url=${encodeURIComponent(
@@ -1450,6 +1613,234 @@ export function isResolvedFacebookMediaPath(urlStr = '') {
   );
 }
 
+export async function fetchRedditMetadata(
+  targetUrl,
+  initialPostId = null,
+  initialSubreddit = null
+) {
+  let resolvedUrl = targetUrl;
+  let postId = initialPostId;
+  let subreddit = initialSubreddit;
+  let title = null;
+  let authorName = null;
+  let thumbnailUrl = null;
+  let directVideoUrl = null;
+  let oembedHtml = null;
+  let iframeSrc = null;
+  let isVertical = false;
+  let hasEmbeddableContent = false;
+
+  // 1. Seguir redirecciones (especialmente enlaces móviles /r/.../s/XXXX o v.redd.it) y leer OpenGraph
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    const pageRes = await fetch(targetUrl, {
+      method: 'GET',
+      redirect: 'follow',
+      signal: controller.signal,
+      headers: {
+        Accept: 'text/html,application/xhtml+xml',
+      },
+    });
+    clearTimeout(timer);
+
+    if (pageRes.url) {
+      resolvedUrl = pageRes.url;
+    }
+
+    const subMatch = resolvedUrl.match(/\/r\/([A-Za-z0-9_]{2,30})/i);
+    if (subMatch && subMatch[1]) {
+      subreddit = `r/${subMatch[1]}`;
+    }
+    const idMatch = resolvedUrl.match(/\/comments\/([a-z0-9]{4,12})/i);
+    if (idMatch && idMatch[1]) {
+      postId = idMatch[1];
+    }
+
+    if (pageRes.ok) {
+      const html = (await pageRes.text()).slice(0, 110000);
+      const og = extractOpenGraphFromHtml(html, resolvedUrl);
+      if (og.title && !/^reddit/i.test(og.title.trim())) {
+        title = og.title.replace(/\s*:\s*r\/[A-Za-z0-9_]+\s*$/i, '').trim();
+      }
+      if (
+        og.thumbnailUrl &&
+        !/redditstatic\.com.*(?:icon|logo|snoo)/i.test(og.thumbnailUrl)
+      ) {
+        thumbnailUrl = og.thumbnailUrl;
+      }
+    }
+  } catch {
+    // Continuar con oEmbed / JSON
+  }
+
+  // Limpiar query params de tracking en la URL canónica de comentarios para oEmbed
+  let cleanCommentsUrl = resolvedUrl;
+  try {
+    const u = new URL(resolvedUrl);
+    if (/\/comments\/[a-z0-9]{4,12}/i.test(u.pathname)) {
+      u.hostname = 'www.reddit.com';
+      u.search = '';
+      u.hash = '';
+      cleanCommentsUrl = u.toString();
+    }
+  } catch {}
+
+  // 2. Consultar en paralelo JSON del post (miniatura nítida + dimensiones reales de video) y oEmbed oficial
+  await Promise.all([
+    (async () => {
+      if (!postId) return;
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 3800);
+        const jsonRes = await fetch(
+          `https://www.reddit.com/comments/${postId}.json?raw_json=1`,
+          {
+            method: 'GET',
+            signal: controller.signal,
+            headers: { Accept: 'application/json' },
+          }
+        );
+        clearTimeout(timer);
+        if (!jsonRes.ok) return;
+        const payload = await jsonRes.json();
+        const post =
+          payload?.[0]?.data?.children?.[0]?.data || null;
+        if (!post) return;
+
+        if (post.title) title = post.title;
+        if (post.subreddit_name_prefixed) {
+          subreddit = post.subreddit_name_prefixed;
+        }
+        if (post.author) {
+          authorName = `u/${post.author}`;
+        }
+
+        const previewImg = post.preview?.images?.[0]?.source?.url;
+        if (previewImg && /^https?:\/\//i.test(previewImg)) {
+          thumbnailUrl = decodeHtmlEntities(previewImg);
+        } else if (
+          !thumbnailUrl &&
+          typeof post.thumbnail === 'string' &&
+          /^https?:\/\//i.test(post.thumbnail)
+        ) {
+          thumbnailUrl = decodeHtmlEntities(post.thumbnail);
+        }
+
+        const rv =
+          post.secure_media?.reddit_video ||
+          post.media?.reddit_video ||
+          post.crosspost_parent_list?.[0]?.secure_media?.reddit_video ||
+          post.crosspost_parent_list?.[0]?.media?.reddit_video ||
+          null;
+
+        if (rv) {
+          hasEmbeddableContent = true;
+          if (rv.fallback_url && /^https?:\/\//i.test(rv.fallback_url)) {
+            directVideoUrl = decodeHtmlEntities(rv.fallback_url);
+          }
+          if (Number(rv.height) > 0 && Number(rv.width) > 0) {
+            isVertical = Number(rv.height) > Number(rv.width);
+          }
+        } else if (post.is_video || post.media_embed?.content) {
+          hasEmbeddableContent = true;
+        }
+      } catch {
+        // Ignorar si Reddit limita el endpoint .json
+      }
+    })(),
+    (async () => {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 4500);
+        const oembedRes = await fetch(
+          `https://www.reddit.com/oembed?url=${encodeURIComponent(
+            cleanCommentsUrl
+          )}`,
+          {
+            method: 'GET',
+            signal: controller.signal,
+            headers: { Accept: 'application/json' },
+          }
+        );
+        clearTimeout(timer);
+        if (!oembedRes.ok) return;
+        const data = await oembedRes.json();
+        if (!title && data.title) title = data.title;
+        if (!authorName && data.author_name) {
+          authorName = data.author_name.startsWith('u/')
+            ? data.author_name
+            : `u/${data.author_name}`;
+        }
+        if (!thumbnailUrl && data.thumbnail_url) {
+          thumbnailUrl = data.thumbnail_url;
+        }
+        const normalized = normalizeOEmbedHtml(data.html || '');
+        if (normalized.cleanHtml) {
+          oembedHtml = normalized.cleanHtml;
+          iframeSrc = normalized.iframeSrc;
+          hasEmbeddableContent = true;
+        }
+      } catch {
+        // Continuar
+      }
+    })(),
+  ]);
+
+  // Si no respondió oEmbed pero sí tenemos URL canónica de post de Reddit, armar widget oficial bajo demanda
+  if (!oembedHtml && /\/comments\/[a-z0-9]{4,12}/i.test(cleanCommentsUrl)) {
+    oembedHtml = `<blockquote class="reddit-embed-bq" data-embed-height="360"><a href="${cleanCommentsUrl}">Ver en Reddit</a></blockquote><script async src="https://embed.reddit.com/widgets.js" charset="UTF-8"></script>`;
+    hasEmbeddableContent = true;
+  }
+
+  // Extraer share_id si viene en el enlace de compartir móvil para obtener la imagen real del post
+  let shareParam = null;
+  try {
+    const uOrig = new URL(resolvedUrl || targetUrl);
+    shareParam =
+      uOrig.searchParams.get('share_id') || uOrig.searchParams.get('share') || null;
+  } catch {}
+
+  // Si Reddit devolvió share.redd.it/preview/post/ directo (banner genérico), pasarlo por Microlink
+  if (
+    thumbnailUrl &&
+    /^https?:\/\/share\.redd\.it\/preview\/post\//i.test(thumbnailUrl)
+  ) {
+    thumbnailUrl = `https://s.microlink.io/?c=1&o1=ro&url=${encodeURIComponent(
+      thumbnailUrl
+    )}`;
+  } else if (!thumbnailUrl && postId) {
+    const rawPreviewUrl = shareParam
+      ? `https://share.redd.it/preview/post/${postId}?share=${encodeURIComponent(
+          shareParam
+        )}`
+      : `https://share.redd.it/preview/post/${postId}`;
+    thumbnailUrl = `https://s.microlink.io/?c=1&o1=ro&url=${encodeURIComponent(
+      rawPreviewUrl
+    )}`;
+  }
+
+  const descriptionParts = [subreddit, authorName].filter(Boolean);
+
+  return {
+    resolvedUrl: cleanCommentsUrl,
+    postId,
+    subreddit,
+    title,
+    description:
+      descriptionParts.length > 0
+        ? descriptionParts.join(' · ')
+        : 'Compartido desde Reddit',
+    authorName,
+    thumbnailUrl,
+    directVideoUrl: null,
+    oembedHtml,
+    iframeSrc,
+    isVertical,
+    canEmbed: Boolean(hasEmbeddableContent && (oembedHtml || iframeSrc)),
+  };
+}
+
 export async function fetchFacebookMetadata(targetUrl, initialIsVertical = false) {
   let resolvedUrl = normalizeFacebookCanonicalUrl(targetUrl);
   let title = null;
@@ -1459,7 +1850,7 @@ export async function fetchFacebookMetadata(targetUrl, initialIsVertical = false
 
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 6000);
+    const timeoutId = setTimeout(() => controller.abort(), 3200);
 
     const response = await fetch(targetUrl, {
       method: 'GET',
@@ -1560,6 +1951,67 @@ export async function fetchFacebookMetadata(targetUrl, initialIsVertical = false
 
   if (/\/reel(s)?\//i.test(resolvedUrl) || /\/share\/r\//i.test(resolvedUrl)) {
     isVertical = true;
+  }
+
+  // Fallback público vía Microlink cuando Facebook devuelve muro de login o sin miniatura
+  const isGenericFbTitle =
+    !title ||
+    /^(facebook|iniciar sesi[oó]n|log in|entrar en facebook|ve publicaciones, fotos)/i.test(
+      title.trim()
+    );
+  const isGenericFbAuthor =
+    authorName &&
+    /^(facebook|iniciar sesi[oó]n|log in|ve publicaciones, fotos)/i.test(
+      authorName.trim()
+    );
+  if (isGenericFbAuthor) {
+    authorName = null;
+  }
+
+  if (!thumbnailUrl || isGenericFbTitle || !isResolvedFacebookMediaPath(resolvedUrl)) {
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 5500);
+      const mlRes = await fetch(
+        `https://api.microlink.io/?url=${encodeURIComponent(targetUrl)}`,
+        {
+          method: 'GET',
+          signal: controller.signal,
+          headers: { Accept: 'application/json' },
+        }
+      );
+      clearTimeout(timeoutId);
+      if (mlRes.ok) {
+        const mlJson = await mlRes.json();
+        const data = mlJson?.data || null;
+        if (data) {
+          if (!thumbnailUrl && data.image?.url && /^https?:\/\//i.test(data.image.url)) {
+            thumbnailUrl = data.image.url;
+          }
+          if (data.url && isResolvedFacebookMediaPath(data.url)) {
+            resolvedUrl = normalizeFacebookCanonicalUrl(data.url);
+          }
+          if (isGenericFbTitle) {
+            const rawMlTitle = String(data.title || '').trim();
+            const rawMlDesc = String(data.description || '').trim();
+            if (rawMlDesc && !/inicia sesi[oó]n|log in/i.test(rawMlDesc)) {
+              title = rawMlDesc;
+            } else if (rawMlTitle && !/inicia sesi[oó]n|log in|ve publicaciones/i.test(rawMlTitle)) {
+              title = rawMlTitle;
+            }
+            if (!authorName && rawMlTitle.includes('|')) {
+              const parts = rawMlTitle.split('|');
+              const lastPart = parts[parts.length - 1].trim();
+              if (lastPart && !/^facebook$/i.test(lastPart)) {
+                authorName = lastPart;
+              }
+            }
+          }
+        }
+      }
+    } catch {
+      // Continuar con lo obtenido
+    }
   }
 
   return {

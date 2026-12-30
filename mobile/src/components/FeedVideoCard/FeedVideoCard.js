@@ -1,11 +1,14 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Linking, Pressable, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Linking, Pressable, Share, Text, View } from 'react-native';
 import DynamicMediaPlayer from '../DynamicMediaPlayer/DynamicMediaPlayer';
 import { formatIsoDateShortEs } from '../FeedFilterSheet/FeedFilterSheet';
+import ReactionButton from '../ReactionButton/ReactionButton';
 import useResolvedMedia from '../../hooks/useResolvedMedia';
+import { useTheme } from '../../context/ThemeContext';
 import styles from './FeedVideoCard.styles';
 
 function IconActionButton({ onPress, primary = false, accessibilityLabel, children }) {
+  const { colors } = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
@@ -13,7 +16,11 @@ function IconActionButton({ onPress, primary = false, accessibilityLabel, childr
       onPress={onPress}
       style={({ pressed }) => [
         styles.iconBtn,
-        primary && styles.iconBtnPrimary,
+        { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+        primary && {
+          backgroundColor: colors.accent,
+          borderColor: colors.accent,
+        },
         pressed && styles.iconBtnPressed,
       ]}
     >
@@ -23,13 +30,14 @@ function IconActionButton({ onPress, primary = false, accessibilityLabel, childr
 }
 
 function ShareIcon() {
+  const { colors } = useTheme();
   return (
     <View style={styles.shareIconBox}>
-      <View style={[styles.shareLine, styles.shareLineTop]} />
-      <View style={[styles.shareLine, styles.shareLineBottom]} />
-      <View style={[styles.shareNode, styles.shareNodeLeft]} />
-      <View style={[styles.shareNode, styles.shareNodeTopRight]} />
-      <View style={[styles.shareNode, styles.shareNodeBottomRight]} />
+      <View style={[styles.shareLine, styles.shareLineTop, { backgroundColor: colors.text }]} />
+      <View style={[styles.shareLine, styles.shareLineBottom, { backgroundColor: colors.text }]} />
+      <View style={[styles.shareNode, styles.shareNodeLeft, { backgroundColor: colors.text }]} />
+      <View style={[styles.shareNode, styles.shareNodeTopRight, { backgroundColor: colors.text }]} />
+      <View style={[styles.shareNode, styles.shareNodeBottomRight, { backgroundColor: colors.text }]} />
     </View>
   );
 }
@@ -40,9 +48,18 @@ export default function FeedVideoCard({
   description: customDescription = null,
   listTitle = null,
   isDefaultList = false,
+  addedByUsername = null,
   createdAt = null,
   onResolvedMeta = null,
+  onOpenInApp = null,
+  isVisible = true,
+  itemId = null,
+  reactionsCount = 0,
+  myReaction = null,
+  reactionsSummary = null,
+  highlighted = false,
 }) {
+  const { colors } = useTheme();
   const {
     item,
     theme,
@@ -61,6 +78,55 @@ export default function FeedVideoCard({
 
   const [isPlayingInline, setIsPlayingInline] = useState(false);
   const [thumbLoadFailed, setThumbLoadFailed] = useState(false);
+  const [stopNonce, setStopNonce] = useState(0);
+  const wasVisibleRef = useRef(isVisible);
+  const fbInteractedRef = useRef(false);
+
+  // En Facebook, cuando ya cargó el preview, pasar directo al reproductor oficial para evitar el primer clic
+  useEffect(() => {
+    if (
+      item.platform === 'facebook' &&
+      isVisible &&
+      !loadingMeta &&
+      metadata.canEmbed &&
+      metadata.thumbnailUrl &&
+      !isPlayingInline
+    ) {
+      setIsPlayingInline(true);
+    }
+  }, [
+    item.platform,
+    isVisible,
+    loadingMeta,
+    metadata.canEmbed,
+    metadata.thumbnailUrl,
+    isPlayingInline,
+  ]);
+
+  // Detener y liberar memoria al salir de vista:
+  // - Facebook solo se desmonta si el usuario llegó a tocar/reproducir el video.
+  // - Reddit / oEmbed se desmontan siempre que estuvieran reproduciendo.
+  // - X (directVideoUrl) y YouTube se pausan sin recargar vía ref en DynamicMediaPlayer.
+  useEffect(() => {
+    if (wasVisibleRef.current && !isVisible) {
+      if (item.platform === 'facebook') {
+        if (fbInteractedRef.current) {
+          fbInteractedRef.current = false;
+          setIsPlayingInline(false);
+        }
+      } else {
+        const keepMounted =
+          item.platform === 'x' ||
+          item.platform === 'youtube' ||
+          item.platform === 'instagram' ||
+          item.platform === 'tiktok';
+        if (!keepMounted) {
+          setIsPlayingInline(false);
+        }
+      }
+    }
+    wasVisibleRef.current = isVisible;
+  }, [isVisible, item.platform]);
 
   const isResolvingInitial = loadingMeta || oembedState.searching;
 
@@ -111,6 +177,30 @@ export default function FeedVideoCard({
     !isResolvingInitial && !metadata.canEmbed && !hasValidThumbnail;
 
   const displayTitle = customTitle || metadata.title || theme.label;
+  const handleShare = async () => {
+    const targetUrl = item.originalUrl || resolvedUrl || item.cleanUrl || url;
+    if (!targetUrl) return;
+    try {
+      const shareTitle =
+        displayTitle && displayTitle !== theme.label
+          ? displayTitle
+          : 'Compartir enlace';
+      const message =
+        displayTitle && displayTitle !== theme.label
+          ? `${displayTitle}\n${targetUrl}`
+          : targetUrl;
+      await Share.share(
+        {
+          title: shareTitle,
+          message,
+          url: targetUrl,
+        },
+        { dialogTitle: 'Compartir enlace' }
+      );
+    } catch {
+      // Cancelado o no disponible
+    }
+  };
   const displayDescription =
     customDescription || metadata.description || item.domainName || null;
   const formattedDate = useMemo(
@@ -124,6 +214,8 @@ export default function FeedVideoCard({
       <Pressable
         style={({ pressed }) => [
           styles.compactCard,
+          { backgroundColor: colors.surface, borderColor: colors.border },
+          highlighted && { borderColor: colors.accent, borderWidth: 2 },
           pressed && styles.iconBtnPressed,
         ]}
         onPress={handleOpenExternal}
@@ -133,11 +225,17 @@ export default function FeedVideoCard({
         </View>
 
         <View style={styles.compactTextCol}>
-          <Text style={styles.compactTitle} numberOfLines={1}>
+          <Text
+            style={[styles.compactTitle, { color: colors.text }]}
+            numberOfLines={1}
+          >
             {displayTitle}
           </Text>
           {displayDescription || listTitle ? (
-            <Text style={styles.compactDescription} numberOfLines={1}>
+            <Text
+              style={[styles.compactDescription, { color: colors.textMuted }]}
+              numberOfLines={1}
+            >
               {listTitle
                 ? `${listTitle}${displayDescription ? ` · ${displayDescription}` : ''}`
                 : displayDescription}
@@ -146,8 +244,27 @@ export default function FeedVideoCard({
         </View>
 
         <View style={styles.actionsRow}>
+          {itemId ? (
+            <ReactionButton
+              itemId={itemId}
+              initialCount={reactionsCount}
+              initialMyReaction={myReaction}
+              initialSummary={reactionsSummary}
+            />
+          ) : null}
+
+          {onOpenInApp ? (
+            <IconActionButton
+              primary
+              onPress={onOpenInApp}
+              accessibilityLabel="Ver en la app"
+            >
+              <Text style={styles.glyphTextLight}>▤</Text>
+            </IconActionButton>
+          ) : null}
+
           <IconActionButton
-            onPress={() => {}}
+            onPress={handleShare}
             accessibilityLabel="Compartir enlace"
           >
             <ShareIcon />
@@ -157,7 +274,7 @@ export default function FeedVideoCard({
             onPress={handleOpenExternal}
             accessibilityLabel={`Abrir en ${theme.label}`}
           >
-            <Text style={styles.glyphText}>↗</Text>
+            <Text style={[styles.glyphText, { color: colors.text }]}>↗</Text>
           </IconActionButton>
         </View>
       </Pressable>
@@ -165,7 +282,45 @@ export default function FeedVideoCard({
   }
 
   return (
-    <View style={styles.card}>
+    <View
+      style={[
+        styles.card,
+        { backgroundColor: colors.surface, borderColor: colors.border },
+        highlighted && { borderColor: colors.accent, borderWidth: 2 },
+      ]}
+    >
+      {/* Cabecera superior con nombre de la lista y quién lo compartió */}
+      {listTitle || addedByUsername ? (
+        <View style={styles.topMetaRow}>
+          {listTitle ? (
+            <View
+              style={[
+                styles.listPill,
+                isDefaultList && styles.listPillDefault,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.listPillText,
+                  isDefaultList && styles.listPillTextDefault,
+                ]}
+                numberOfLines={1}
+              >
+                {listTitle}
+              </Text>
+            </View>
+          ) : (
+            <View />
+          )}
+
+          {addedByUsername ? (
+            <Text style={[styles.authorTag, { color: colors.accent }]} numberOfLines={1}>
+              {`por ${addedByUsername}`}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
+
       {/* Protagonista: Video dinámico o imagen de portada a todo el ancho */}
       <DynamicMediaPlayer
         item={item}
@@ -179,7 +334,11 @@ export default function FeedVideoCard({
         isVertical={isVertical}
         isPlayingInline={isPlayingInline}
         isPreloadedEmbedPlatform={isPreloadedEmbedPlatform}
-        reloadNonce={0}
+        reloadNonce={stopNonce}
+        isVisible={isVisible}
+        onMediaInteract={() => {
+          fbInteractedRef.current = true;
+        }}
         onStartInlinePlay={() => setIsPlayingInline(true)}
         onOpenExternal={handleOpenExternal}
         onEmbedRestricted={() => {
@@ -198,13 +357,16 @@ export default function FeedVideoCard({
           onPress={handleOpenExternal}
           style={({ pressed }) => pressed && styles.iconBtnPressed}
         >
-          <Text style={styles.title} numberOfLines={2}>
+          <Text style={[styles.title, { color: colors.text }]} numberOfLines={2}>
             {displayTitle}
           </Text>
         </Pressable>
 
         {displayDescription ? (
-          <Text style={styles.description} numberOfLines={2}>
+          <Text
+            style={[styles.description, { color: colors.textSecondary }]}
+            numberOfLines={2}
+          >
             {displayDescription}
           </Text>
         ) : null}
@@ -212,27 +374,12 @@ export default function FeedVideoCard({
         <View style={styles.bottomRow}>
           <View style={styles.sourceRow}>
             <View style={[styles.sourceDot, { backgroundColor: theme.color }]} />
-            <Text style={styles.sourceLabel} numberOfLines={1}>
+            <Text
+              style={[styles.sourceLabel, { color: colors.textMuted }]}
+              numberOfLines={1}
+            >
               {theme.label}
             </Text>
-            {listTitle ? (
-              <View
-                style={[
-                  styles.listPill,
-                  isDefaultList && styles.listPillDefault,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.listPillText,
-                    isDefaultList && styles.listPillTextDefault,
-                  ]}
-                  numberOfLines={1}
-                >
-                  {listTitle}
-                </Text>
-              </View>
-            ) : null}
             {formattedDate ? (
               <Text style={styles.dateText} numberOfLines={1}>
                 {formattedDate}
@@ -241,9 +388,28 @@ export default function FeedVideoCard({
           </View>
 
           <View style={styles.actionsRow}>
+            {itemId ? (
+              <ReactionButton
+                itemId={itemId}
+                initialCount={reactionsCount}
+                initialMyReaction={myReaction}
+                initialSummary={reactionsSummary}
+              />
+            ) : null}
+
+            {onOpenInApp ? (
+              <IconActionButton
+                primary
+                accessibilityLabel="Ver en la app"
+                onPress={onOpenInApp}
+              >
+                <Text style={styles.glyphTextLight}>▤</Text>
+              </IconActionButton>
+            ) : null}
+
             <IconActionButton
               accessibilityLabel="Compartir enlace"
-              onPress={() => {}}
+              onPress={handleShare}
             >
               <ShareIcon />
             </IconActionButton>
@@ -252,7 +418,7 @@ export default function FeedVideoCard({
               accessibilityLabel={`Abrir en ${theme.label}`}
               onPress={handleOpenExternal}
             >
-              <Text style={styles.glyphText}>↗</Text>
+              <Text style={[styles.glyphText, { color: colors.text }]}>↗</Text>
             </IconActionButton>
           </View>
         </View>

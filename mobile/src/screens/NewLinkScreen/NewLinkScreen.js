@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   Text,
@@ -11,36 +13,42 @@ import FeedVideoCard from '../../components/FeedVideoCard/FeedVideoCard';
 import ListSelect from '../../components/ListSelect/ListSelect';
 import {
   addListItem,
-  buildCreateListItemPayload,
   DEFAULT_LIST_ID,
+  getDefaultListIdForActiveUser,
   getListsWithCounts,
   subscribeStore,
 } from '../../services/feedService';
 import { parseSharedInput } from '../../utils/linkParser';
+import { useTheme } from '../../context/ThemeContext';
+import { useLoading } from '../../context/LoadingContext';
 import styles from './NewLinkScreen.styles';
 
-export default function NewLinkScreen({ onLinkSaved }) {
+export default function NewLinkScreen({ onLinkSaved, currentUser = null }) {
+  const { colors } = useTheme();
+  const { withLoader } = useLoading();
+  const isGuest = !currentUser;
   const [lists, setLists] = useState(() => getListsWithCounts());
-  const [selectedListId, setSelectedListId] = useState(DEFAULT_LIST_ID);
+  const defaultListId = getDefaultListIdForActiveUser();
+  const [selectedListId, setSelectedListId] = useState(defaultListId);
 
   const [rawUrl, setRawUrl] = useState('');
   const [debouncedUrl, setDebouncedUrl] = useState('');
   const [customTitle, setCustomTitle] = useState('');
   const [customDescription, setCustomDescription] = useState('');
   const [resolvedMeta, setResolvedMeta] = useState(null);
-  const [showJsonPreview, setShowJsonPreview] = useState(false);
   const [formError, setFormError] = useState(null);
 
   useEffect(() => {
     const unsubscribe = subscribeStore(() => {
       const updated = getListsWithCounts();
       setLists(updated);
+      const nextDefault = isGuest ? defaultListId : DEFAULT_LIST_ID;
       setSelectedListId((prev) =>
-        updated.some((l) => l.id === prev) ? prev : DEFAULT_LIST_ID
+        updated.some((l) => l.id === prev) ? prev : nextDefault
       );
     });
     return unsubscribe;
-  }, []);
+  }, [isGuest, defaultListId]);
 
   useEffect(() => {
     setResolvedMeta(null);
@@ -61,28 +69,18 @@ export default function NewLinkScreen({ onLinkSaved }) {
     [lists, selectedListId]
   );
 
-  const dbJsonPreview = useMemo(
-    () =>
-      buildCreateListItemPayload({
-        rawUrl,
-        listId: selectedListId,
-        title: customTitle,
-        description: customDescription,
-        resolvedMeta,
-      }),
-    [rawUrl, selectedListId, customTitle, customDescription, resolvedMeta]
-  );
-
-  const handleSave = () => {
+  const handleSave = async () => {
     setFormError(null);
     try {
-      addListItem({
-        rawUrl,
-        listId: selectedListId,
-        title: customTitle,
-        description: customDescription,
-        resolvedMeta,
-      });
+      await withLoader('Guardando enlace...', () =>
+        addListItem({
+          rawUrl,
+          listId: selectedListId,
+          title: customTitle,
+          description: customDescription,
+          resolvedMeta,
+        })
+      );
       setRawUrl('');
       setDebouncedUrl('');
       setCustomTitle('');
@@ -97,23 +95,43 @@ export default function NewLinkScreen({ onLinkSaved }) {
   };
 
   return (
-    <ScrollView
-      contentContainerStyle={styles.scrollContent}
-      keyboardShouldPersistTaps="handled"
-      showsVerticalScrollIndicator={false}
+    <KeyboardAvoidingView
+      style={{ flex: 1 }}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 80}
     >
-      <View style={styles.formCard}>
-        <Text style={styles.fieldLabel}>Enlace para guardar</Text>
+      <ScrollView
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: 140 }]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+      <View
+        style={[
+          styles.formCard,
+          { backgroundColor: colors.surface, borderColor: colors.border },
+        ]}
+      >
+        <Text style={[styles.fieldLabel, { color: colors.text }]}>
+          Enlace para guardar
+        </Text>
         <View style={styles.urlInputRow}>
           <TextInput
-            style={[styles.textInput, styles.urlInput]}
+            style={[
+              styles.textInput,
+              styles.urlInput,
+              {
+                backgroundColor: colors.surfaceMuted,
+                borderColor: colors.border,
+                color: colors.text,
+              },
+            ]}
             value={rawUrl}
             onChangeText={(text) => {
               setFormError(null);
               setRawUrl(text);
             }}
             placeholder="https://..."
-            placeholderTextColor="#9CA3AF"
+            placeholderTextColor={colors.textMuted}
             autoCapitalize="none"
             autoCorrect={false}
             keyboardType="url"
@@ -127,60 +145,94 @@ export default function NewLinkScreen({ onLinkSaved }) {
                 setDebouncedUrl('');
                 setResolvedMeta(null);
               }}
-              style={styles.clearUrlBtn}
+              style={[
+                styles.clearUrlBtn,
+                {
+                  backgroundColor: colors.surfaceMuted,
+                  borderColor: colors.border,
+                },
+              ]}
             >
-              <CloseIcon color="#374151" />
+              <CloseIcon color={colors.text} />
             </Pressable>
           )}
         </View>
 
-        <Text style={[styles.fieldLabel, styles.fieldLabelSpacing]}>
+        <Text
+          style={[
+            styles.fieldLabel,
+            styles.fieldLabelSpacing,
+            { color: colors.text },
+          ]}
+        >
           Guardar en lista
         </Text>
-        <ListSelect
-          lists={lists}
-          selectedListId={selectedListId}
-          onSelectList={setSelectedListId}
-        />
+        {!isGuest && (
+          <ListSelect
+            lists={lists}
+            selectedListId={selectedListId}
+            onSelectList={setSelectedListId}
+          />
+        )}
+        {isGuest && (
+          <Text style={[styles.fieldLabelSpacing, { color: colors.textMuted }]}>
+            Los links se guardan en tu lista predeterminada (modo invitado).
+          </Text>
+        )}
 
-        <Text style={[styles.fieldLabel, styles.fieldLabelSpacing]}>
+        <Text
+          style={[
+            styles.fieldLabel,
+            styles.fieldLabelSpacing,
+            { color: colors.text },
+          ]}
+        >
           Título opcional
         </Text>
         <TextInput
-          style={styles.textInput}
+          style={[
+            styles.textInput,
+            {
+              backgroundColor: colors.surfaceMuted,
+              borderColor: colors.border,
+              color: colors.text,
+            },
+          ]}
           value={customTitle}
           onChangeText={setCustomTitle}
           placeholder="Se detectará automáticamente si lo dejas vacío"
-          placeholderTextColor="#9CA3AF"
+          placeholderTextColor={colors.textMuted}
         />
 
-        <Text style={[styles.fieldLabel, styles.fieldLabelSpacing]}>
+        <Text
+          style={[
+            styles.fieldLabel,
+            styles.fieldLabelSpacing,
+            { color: colors.text },
+          ]}
+        >
           Descripción corta opcional
         </Text>
         <TextInput
-          style={styles.textInput}
+          style={[
+            styles.textInput,
+            {
+              backgroundColor: colors.surfaceMuted,
+              borderColor: colors.border,
+              color: colors.text,
+            },
+          ]}
           value={customDescription}
           onChangeText={setCustomDescription}
           placeholder="Nota breve opcional"
-          placeholderTextColor="#9CA3AF"
+          placeholderTextColor={colors.textMuted}
         />
 
         {formError ? <Text style={styles.errorText}>{formError}</Text> : null}
 
-        {/* Botones de acción solo con icono */}
+        {/* Botón de guardar */}
         <View style={styles.actionsRow}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Ver JSON de base de datos"
-            onPress={() => setShowJsonPreview((prev) => !prev)}
-            style={({ pressed }) => [
-              styles.iconCircleBtn,
-              showJsonPreview && styles.iconCircleBtnActive,
-              pressed && styles.btnPressed,
-            ]}
-          >
-            <Text style={styles.bracesGlyph}>{'{ }'}</Text>
-          </Pressable>
+          <View />
 
           <Pressable
             accessibilityRole="button"
@@ -189,29 +241,21 @@ export default function NewLinkScreen({ onLinkSaved }) {
             onPress={handleSave}
             style={({ pressed }) => [
               styles.saveIconBtn,
+              { backgroundColor: colors.accent },
               !parsedImmediate.isValid && styles.saveBtnDisabled,
               pressed && parsedImmediate.isValid && styles.btnPressed,
             ]}
           >
-            <SaveDiskIcon color="#FFFFFF" />
+            <SaveDiskIcon color={colors.accentText || '#FFFFFF'} />
           </Pressable>
         </View>
-
-        {showJsonPreview && (
-          <View style={styles.jsonBox}>
-            <Text style={styles.jsonTitle}>
-              Payload JSON -> tabla list_items
-            </Text>
-            <Text style={styles.jsonCode}>
-              {JSON.stringify(dbJsonPreview, null, 2)}
-            </Text>
-          </View>
-        )}
       </View>
 
       {parsedPreview.isValid && (
         <View style={styles.previewSection}>
-          <Text style={styles.previewHeader}>Vista previa del enlace</Text>
+          <Text style={[styles.previewHeader, { color: colors.textMuted }]}>
+            Vista previa del enlace
+          </Text>
           <FeedVideoCard
             key={`preview-${debouncedUrl}`}
             url={debouncedUrl}
@@ -223,6 +267,7 @@ export default function NewLinkScreen({ onLinkSaved }) {
           />
         </View>
       )}
-    </ScrollView>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }

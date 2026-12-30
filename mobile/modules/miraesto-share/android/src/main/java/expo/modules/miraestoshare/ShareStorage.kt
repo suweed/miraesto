@@ -29,21 +29,7 @@ object ShareStorage {
         .put("id", "list-default")
         .put("title", "Mi lista")
         .put("is_default", true)
-        .put("item_count", 6)
-    )
-    arr.put(
-      JSONObject()
-        .put("id", "list-2")
-        .put("title", "Entretenimiento")
-        .put("is_default", false)
-        .put("item_count", 5)
-    )
-    arr.put(
-      JSONObject()
-        .put("id", "list-3")
-        .put("title", "Tecnología")
-        .put("is_default", false)
-        .put("item_count", 4)
+        .put("item_count", 0)
     )
     return arr
   }
@@ -186,6 +172,106 @@ object ShareStorage {
         true
       } catch (_: Throwable) {
         false
+      }
+    }
+  }
+
+  private const val SEEN_NOTIFS_FILE = "miraesto_seen_notifications.json"
+
+  fun appendSeenNotificationId(context: Context, notifId: String) {
+    if (notifId.isBlank()) return
+    synchronized(lock) {
+      try {
+        val file = File(context.filesDir, SEEN_NOTIFS_FILE)
+        val arr = if (file.exists()) {
+          try {
+            val txt = file.readText(Charsets.UTF_8).trim()
+            if (txt.isEmpty()) JSONArray() else JSONArray(txt)
+          } catch (_: Throwable) {
+            JSONArray()
+          }
+        } else {
+          JSONArray()
+        }
+        var exists = false
+        for (i in 0 until arr.length()) {
+          if (arr.optString(i) == notifId) {
+            exists = true
+            break
+          }
+        }
+        if (!exists) {
+          arr.put(notifId)
+          file.writeText(arr.toString(), Charsets.UTF_8)
+        }
+      } catch (_: Throwable) {
+      }
+    }
+  }
+
+  fun consumeSeenNotificationIdsJson(context: Context): String {
+    synchronized(lock) {
+      val file = File(context.filesDir, SEEN_NOTIFS_FILE)
+      if (!file.exists()) return "[]"
+      return try {
+        val content = file.readText(Charsets.UTF_8).trim()
+        file.writeText("[]", Charsets.UTF_8)
+        if (content.isEmpty()) "[]" else content
+      } catch (_: Throwable) {
+        "[]"
+      }
+    }
+  }
+
+  private const val OVERLAY_BUBBLES_FILE = "miraesto_overlay_bubbles.json"
+  private const val AUTH_CONFIG_FILE = "miraesto_auth_config.json"
+
+  fun readPendingOverlayBubblesJson(context: Context): String {
+    synchronized(lock) {
+      val file = File(context.filesDir, OVERLAY_BUBBLES_FILE)
+      if (!file.exists()) return "[]"
+      return try {
+        val txt = file.readText(Charsets.UTF_8).trim()
+        if (txt.isEmpty()) "[]" else txt
+      } catch (_: Throwable) {
+        "[]"
+      }
+    }
+  }
+
+  fun writePendingOverlayBubblesJson(context: Context, json: String): Boolean {
+    synchronized(lock) {
+      return try {
+        JSONArray(json)
+        File(context.filesDir, OVERLAY_BUBBLES_FILE).writeText(json, Charsets.UTF_8)
+        true
+      } catch (_: Throwable) {
+        false
+      }
+    }
+  }
+
+  fun saveAuthConfig(context: Context, apiBaseUrl: String, authToken: String) {
+    synchronized(lock) {
+      try {
+        val obj = JSONObject()
+          .put("apiBaseUrl", apiBaseUrl)
+          .put("authToken", authToken)
+        File(context.filesDir, AUTH_CONFIG_FILE).writeText(obj.toString(), Charsets.UTF_8)
+      } catch (_: Throwable) {
+      }
+    }
+  }
+
+  fun readAuthConfig(context: Context): Pair<String, String> {
+    synchronized(lock) {
+      val file = File(context.filesDir, AUTH_CONFIG_FILE)
+      if (!file.exists()) return Pair("", "")
+      return try {
+        val obj = JSONObject(file.readText(Charsets.UTF_8))
+        Pair(obj.optString("apiBaseUrl", ""), obj.optString("authToken", ""))
+      } catch (_: Throwable) {
+        Pair("", "")
       }
     }
   }

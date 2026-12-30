@@ -54,6 +54,10 @@ export default StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#F1F5F9',
   },
+  drawerLogo: {
+    width: 52,
+    height: 32,
+  },
   drawerBrand: {
     fontSize: 21,
     fontWeight: '800',
@@ -99,6 +103,20 @@ export default StyleSheet.create({
   },
   menuItemLabelActive: {
     color: '#2563EB',
+    fontWeight: '800',
+  },
+  inviteBadge: {
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    paddingHorizontal: 6,
+    backgroundColor: '#2563EB',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  inviteBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 11,
     fontWeight: '800',
   },
 
@@ -166,6 +184,24 @@ export default StyleSheet.create({
 
   drawerFooterBox: {
     gap: 10,
+  },
+  footerAuthBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-start',
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    gap: 10,
+    borderRadius: 10,
+    backgroundColor: 'transparent',
+  },
+  footerAuthBtnActive: {
+    backgroundColor: '#EFF6FF',
+  },
+  footerAuthLabel: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#475569',
   },
   shareSimBtn: {
     paddingVertical: 9,

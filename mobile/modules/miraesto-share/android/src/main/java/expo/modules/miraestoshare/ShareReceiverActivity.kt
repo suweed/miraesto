@@ -156,6 +156,8 @@ class ShareReceiverActivity : Activity() {
         PlatformBadgeInfo("Instagram", "#E1306C")
       host == "x.com" || host.contains("twitter.com") || host == "t.co" ->
         PlatformBadgeInfo("X", "#0F172A")
+      host == "reddit.com" || host.endsWith(".reddit.com") || host == "redd.it" || host.endsWith(".redd.it") ->
+        PlatformBadgeInfo("Reddit", "#FF4500")
       host.isNotEmpty() ->
         PlatformBadgeInfo(host, "#0D9488")
       else ->
@@ -193,7 +195,7 @@ class ShareReceiverActivity : Activity() {
       isClickable = true
       isFocusable = true
       elevation = dpF(16f)
-      setPadding(dp(18f), dp(10f), dp(18f), dp(26f))
+      setPadding(dp(18f), dp(10f), dp(18f), dp(46f))
       layoutParams = FrameLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT,
         ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -211,7 +213,16 @@ class ShareReceiverActivity : Activity() {
     }
     sheetCard.addView(handleBar)
 
-    // 2. Encabezado: [M] Guardar en MiraEsto
+    // Contenedor intercambiable (selector de listas -> banner de confirmación)
+    val interactiveSection = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      layoutParams = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT
+      )
+    }
+
+    // 2. Encabezado: [M] Guardar en MiraEsto  ........  [✕] [Disquete]
     val headerRow = LinearLayout(this).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
@@ -240,10 +251,82 @@ class ShareReceiverActivity : Activity() {
       setTextColor(Color.parseColor("#111827"))
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
       typeface = Typeface.DEFAULT_BOLD
+      maxLines = 1
+      ellipsize = TextUtils.TruncateAt.END
+      layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+        rightMargin = dp(8f)
+      }
     }
+
+    val headerActionsGroup = LinearLayout(this).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+    }
+
+    val cancelBtn = FrameLayout(this).apply {
+      contentDescription = "Cancelar"
+      background = roundedShape("#F3F4F6", 20f, "#E5E7EB", 1f)
+      layoutParams = LinearLayout.LayoutParams(dp(40f), dp(40f)).apply {
+        rightMargin = dp(10f)
+      }
+      addView(
+        CloseGlyphView(this@ShareReceiverActivity),
+        FrameLayout.LayoutParams(dp(18f), dp(18f), Gravity.CENTER)
+      )
+      setOnClickListener { closeSilently() }
+    }
+
+    val saveBtn = FrameLayout(this).apply {
+      contentDescription = "Guardar enlace"
+      background = roundedShape("#111827", 20f)
+      layoutParams = LinearLayout.LayoutParams(dp(40f), dp(40f))
+      addView(
+        DisketteGlyphView(this@ShareReceiverActivity),
+        FrameLayout.LayoutParams(dp(18f), dp(18f), Gravity.CENTER)
+      )
+      setOnClickListener {
+        if (isSaving) return@setOnClickListener
+        isSaving = true
+        headerActionsGroup.visibility = View.GONE
+
+        val chosen = lists.firstOrNull { it.id == selectedListId } ?: lists.first()
+        ShareStorage.enqueueSharedLink(
+          context = this@ShareReceiverActivity,
+          rawText = rawSharedText,
+          extractedUrl = extractedUrl,
+          titleHint = subjectHint,
+          listId = chosen.id
+        )
+
+        interactiveSection.removeAllViews()
+        val savedBanner = TextView(this@ShareReceiverActivity).apply {
+          text = "✓ Guardado en ${chosen.title}"
+          setTextColor(Color.parseColor("#065F46"))
+          setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+          typeface = Typeface.DEFAULT_BOLD
+          gravity = Gravity.CENTER
+          background = roundedShape("#ECFDF5", 14f, "#A7F3D0", 1f)
+          setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
+          layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+          ).apply {
+            topMargin = dp(6f)
+            bottomMargin = dp(6f)
+          }
+        }
+        interactiveSection.addView(savedBanner)
+
+        Handler(Looper.getMainLooper()).postDelayed({ closeSilently() }, 420L)
+      }
+    }
+
+    headerActionsGroup.addView(cancelBtn)
+    headerActionsGroup.addView(saveBtn)
 
     headerRow.addView(mBadge)
     headerRow.addView(headerTitle)
+    headerRow.addView(headerActionsGroup)
     sheetCard.addView(headerRow)
 
     // 3. Vista previa compacta del link detectado
@@ -288,15 +371,6 @@ class ShareReceiverActivity : Activity() {
     previewRow.addView(platformPill)
     previewRow.addView(urlPreviewText)
     sheetCard.addView(previewRow)
-
-    // Contenedor intercambiable (selector de listas -> banner de confirmación)
-    val interactiveSection = LinearLayout(this).apply {
-      orientation = LinearLayout.VERTICAL
-      layoutParams = LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
-    }
 
     val sectionLabel = TextView(this).apply {
       text = "Selecciona una lista"
@@ -344,79 +418,6 @@ class ShareReceiverActivity : Activity() {
       addView(listsColumn)
     }
     interactiveSection.addView(scrollContainer)
-
-    // 5. Botones inferiores SOLO CON ICONO: Cancelar (✕) y Guardar (Disquete)
-    val actionsRow = LinearLayout(this).apply {
-      orientation = LinearLayout.HORIZONTAL
-      gravity = Gravity.END or Gravity.CENTER_VERTICAL
-      layoutParams = LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      ).apply {
-        topMargin = dp(10f)
-      }
-    }
-
-    val cancelBtn = FrameLayout(this).apply {
-      contentDescription = "Cancelar"
-      background = roundedShape("#F3F4F6", 23f, "#E5E7EB", 1f)
-      layoutParams = LinearLayout.LayoutParams(dp(46f), dp(46f)).apply {
-        rightMargin = dp(12f)
-      }
-      addView(
-        CloseGlyphView(this@ShareReceiverActivity),
-        FrameLayout.LayoutParams(dp(20f), dp(20f), Gravity.CENTER)
-      )
-      setOnClickListener { closeSilently() }
-    }
-
-    val saveBtn = FrameLayout(this).apply {
-      contentDescription = "Guardar enlace"
-      background = roundedShape("#111827", 23f)
-      layoutParams = LinearLayout.LayoutParams(dp(46f), dp(46f))
-      addView(
-        DisketteGlyphView(this@ShareReceiverActivity),
-        FrameLayout.LayoutParams(dp(20f), dp(20f), Gravity.CENTER)
-      )
-      setOnClickListener {
-        if (isSaving) return@setOnClickListener
-        isSaving = true
-
-        val chosen = lists.firstOrNull { it.id == selectedListId } ?: lists.first()
-        ShareStorage.enqueueSharedLink(
-          context = this@ShareReceiverActivity,
-          rawText = rawSharedText,
-          extractedUrl = extractedUrl,
-          titleHint = subjectHint,
-          listId = chosen.id
-        )
-
-        interactiveSection.removeAllViews()
-        val savedBanner = TextView(this@ShareReceiverActivity).apply {
-          text = "✓ Guardado en ${chosen.title}"
-          setTextColor(Color.parseColor("#065F46"))
-          setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
-          typeface = Typeface.DEFAULT_BOLD
-          gravity = Gravity.CENTER
-          background = roundedShape("#ECFDF5", 14f, "#A7F3D0", 1f)
-          setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
-          layoutParams = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-          ).apply {
-            topMargin = dp(6f)
-            bottomMargin = dp(6f)
-          }
-        }
-        interactiveSection.addView(savedBanner)
-
-        Handler(Looper.getMainLooper()).postDelayed({ closeSilently() }, 420L)
-      }
-    }
-
-    actionsRow.addView(cancelBtn)
-    actionsRow.addView(saveBtn)
-    interactiveSection.addView(actionsRow)
 
     sheetCard.addView(interactiveSection)
     rootOverlay.addView(sheetCard)
