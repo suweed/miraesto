@@ -14,6 +14,8 @@ function toSafeUser(row) {
       row.birthdate instanceof Date
         ? row.birthdate.toISOString().slice(0, 10)
         : String(row.birthdate || '').slice(0, 10),
+    theme_id: row.theme_id || 'emerald',
+    theme_mode: row.theme_mode || 'light',
     created_at: row.created_at,
   };
 }
@@ -85,7 +87,7 @@ router.post('/register', async (req, res, next) => {
     const userRes = await client.query(
       `INSERT INTO users (username, email, password_hash, birthdate)
        VALUES ($1, $2, $3, $4)
-       RETURNING id, username, email, birthdate, created_at`,
+       RETURNING id, username, email, birthdate, theme_id, theme_mode, created_at`,
       [username, email, passwordHash, birthdate]
     );
     const user = toSafeUser(userRes.rows[0]);
@@ -134,7 +136,7 @@ router.post('/login', async (req, res, next) => {
     }
 
     const result = await query(
-      `SELECT id, username, email, password_hash, birthdate, created_at
+      `SELECT id, username, email, password_hash, birthdate, theme_id, theme_mode, created_at
        FROM users
        WHERE LOWER(username) = $1 OR LOWER(email) = $1
        LIMIT 1`,
@@ -166,9 +168,43 @@ router.post('/login', async (req, res, next) => {
 router.get('/me', requireAuth, async (req, res, next) => {
   try {
     const result = await query(
-      'SELECT id, username, email, birthdate, created_at FROM users WHERE id = $1',
+      'SELECT id, username, email, birthdate, theme_id, theme_mode, created_at FROM users WHERE id = $1',
       [req.user.id]
     );
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Usuario no encontrado.' });
+    }
+    return res.json({ user: toSafeUser(result.rows[0]) });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+const VALID_THEME_IDS = new Set(['emerald', 'ruby', 'cobalt']);
+const VALID_THEME_MODES = new Set(['light', 'dark']);
+
+router.patch('/preferences', requireAuth, async (req, res, next) => {
+  try {
+    const rawThemeId = req.body?.theme_id;
+    const rawThemeMode = req.body?.theme_mode;
+
+    if (rawThemeId !== undefined && !VALID_THEME_IDS.has(rawThemeId)) {
+      return res.status(400).json({ error: 'Tema inválido.' });
+    }
+    if (rawThemeMode !== undefined && !VALID_THEME_MODES.has(rawThemeMode)) {
+      return res.status(400).json({ error: 'Modo inválido.' });
+    }
+
+    const result = await query(
+      `UPDATE users
+       SET theme_id = COALESCE($1, theme_id),
+           theme_mode = COALESCE($2, theme_mode),
+           updated_at = NOW()
+       WHERE id = $3
+       RETURNING id, username, email, birthdate, theme_id, theme_mode, created_at`,
+      [rawThemeId ?? null, rawThemeMode ?? null, req.user.id]
+    );
+
     if (result.rows.length === 0) {
       return res.status(404).json({ error: 'Usuario no encontrado.' });
     }

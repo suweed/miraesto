@@ -21,6 +21,10 @@ CREATE TABLE IF NOT EXISTS users (
   email VARCHAR(160) NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
   birthdate DATE NOT NULL,
+  theme_id VARCHAR(20) NOT NULL DEFAULT 'emerald'
+    CHECK (theme_id IN ('emerald', 'ruby', 'cobalt')),
+  theme_mode VARCHAR(10) NOT NULL DEFAULT 'light'
+    CHECK (theme_mode IN ('light', 'dark')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

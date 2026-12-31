@@ -57,10 +57,16 @@ function normalizeThemeMode(value) {
   return value === 'dark' ? 'dark' : 'light';
 }
 
-function applyThemeForUser(userId) {
+function applyThemeForUser(userId, remoteUser = null) {
   const saved = userId && themeByUserId[userId] ? themeByUserId[userId] : null;
-  themeId = normalizeThemeId(saved?.themeId);
-  themeMode = normalizeThemeMode(saved?.themeMode);
+  themeId = normalizeThemeId(remoteUser?.theme_id || saved?.themeId);
+  themeMode = normalizeThemeMode(remoteUser?.theme_mode || saved?.themeMode);
+  if (userId) {
+    themeByUserId = {
+      ...themeByUserId,
+      [userId]: { themeId, themeMode },
+    };
+  }
 }
 let listsStore = [...INITIAL_GUEST_LISTS];
 let feedStore = [];
@@ -186,6 +192,13 @@ export function setPreferredThemeId(nextId) {
       [uid]: { themeId, themeMode },
     };
   }
+  if (isRemoteAuthenticated()) {
+    remoteCache.user = { ...remoteCache.user, theme_id: themeId };
+    apiRequest('/auth/preferences', {
+      method: 'PATCH',
+      body: { theme_id: themeId },
+    }).catch(() => {});
+  }
   emitChange('theme');
 }
 
@@ -201,6 +214,13 @@ export function setPreferredTheme(mode) {
       ...themeByUserId,
       [uid]: { themeId, themeMode },
     };
+  }
+  if (isRemoteAuthenticated()) {
+    remoteCache.user = { ...remoteCache.user, theme_mode: themeMode };
+    apiRequest('/auth/preferences', {
+      method: 'PATCH',
+      body: { theme_mode: themeMode },
+    }).catch(() => {});
   }
   emitChange('theme');
 }
@@ -351,7 +371,7 @@ export async function syncWithNativeShareStorage() {
           if (meRes?.user) {
             remoteCache.user = meRes.user;
             currentUserId = meRes.user.id;
-            applyThemeForUser(meRes.user.id);
+            applyThemeForUser(meRes.user.id, meRes.user);
             setNativeApiAuthConfig(getApiBaseUrl(), restoredToken);
             await syncRemoteState();
             stateChanged = true;
@@ -372,43 +392,83 @@ export async function syncWithNativeShareStorage() {
   let importedCount = 0;
 
   if (inboxItems.length > 0) {
-    for (const entry of inboxItems) {
-      const rawCandidate = entry.raw_text || entry.url || '';
-      const parsed = parseSharedInput(rawCandidate);
-      if (!parsed.isValid) continue;
+    if (isRemoteAuthenticated()) {
+      const accessibleRemote = remoteCache.lists || [];
+      const defaultRemoteList =
+        accessibleRemote.find((l) => l.is_default) || accessibleRemote[0];
 
-      const fallbackDefaultId = getDefaultListIdForActiveUser();
-      const validList =
-        listsStore.find((l) => l.id === entry.list_id) ||
-        listsStore.find((l) => l.id === fallbackDefaultId);
-      const targetListId = validList ? validList.id : fallbackDefaultId;
+      for (const entry of inboxItems) {
+        const rawCandidate = entry.raw_text || entry.url || '';
+        const parsed = parseSharedInput(rawCandidate);
+        if (!parsed.isValid) continue;
 
-      const payload = buildCreateListItemPayload({
-        rawUrl: rawCandidate,
-        listId: targetListId,
-        title: entry.title_hint || null,
-      });
+        const matchedRemote =
+          accessibleRemote.find((l) => l.id === entry.list_id) ||
+          defaultRemoteList;
+        if (!matchedRemote) continue;
 
-      const entryTimeMs = entry.created_at
-        ? new Date(entry.created_at).getTime()
-        : Date.now();
-      const safeTimeMs = Math.max(
-        Number.isNaN(entryTimeMs) ? Date.now() : entryTimeMs,
-        ...feedStore.map((it) => new Date(it.created_at).getTime() + 1000)
-      );
+        try {
+          const payload = buildCreateListItemPayload({
+            rawUrl: rawCandidate,
+            listId: matchedRemote.id,
+            title: entry.title_hint || null,
+          });
+          await apiRequest('/items', {
+            method: 'POST',
+            body: {
+              ...payload,
+              url: parsed.originalUrl || payload.url,
+            },
+          });
+          importedCount += 1;
+          stateChanged = true;
+        } catch {
+          // Continuar con los demás enlaces pendientes
+        }
+      }
 
-      const newRecord = {
-        id:
-          entry.id ||
-          `item-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        ...payload,
-        url: parsed.originalUrl || payload.url,
-        created_at: new Date(safeTimeMs).toISOString(),
-      };
+      if (importedCount > 0) {
+        await syncRemoteState().catch(() => {});
+      }
+    } else {
+      for (const entry of inboxItems) {
+        const rawCandidate = entry.raw_text || entry.url || '';
+        const parsed = parseSharedInput(rawCandidate);
+        if (!parsed.isValid) continue;
 
-      feedStore = [newRecord, ...feedStore];
-      importedCount += 1;
-      stateChanged = true;
+        const fallbackDefaultId = getDefaultListIdForActiveUser();
+        const validList =
+          listsStore.find((l) => l.id === entry.list_id) ||
+          listsStore.find((l) => l.id === fallbackDefaultId);
+        const targetListId = validList ? validList.id : fallbackDefaultId;
+
+        const payload = buildCreateListItemPayload({
+          rawUrl: rawCandidate,
+          listId: targetListId,
+          title: entry.title_hint || null,
+        });
+
+        const entryTimeMs = entry.created_at
+          ? new Date(entry.created_at).getTime()
+          : Date.now();
+        const safeTimeMs = Math.max(
+          Number.isNaN(entryTimeMs) ? Date.now() : entryTimeMs,
+          ...feedStore.map((it) => new Date(it.created_at).getTime() + 1000)
+        );
+
+        const newRecord = {
+          id:
+            entry.id ||
+            `item-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          ...payload,
+          url: parsed.originalUrl || payload.url,
+          created_at: new Date(safeTimeMs).toISOString(),
+        };
+
+        feedStore = [newRecord, ...feedStore];
+        importedCount += 1;
+        stateChanged = true;
+      }
     }
   }
 
@@ -421,7 +481,12 @@ export async function syncWithNativeShareStorage() {
       items: feedStore,
       users: usersStore,
       listMembers: listMembersStore,
+      friends: friendsStore,
+      friendInvitations: friendInvitationsStore,
       currentUserId,
+      themeId,
+      themeMode,
+      themeByUserId,
     });
     storeVersion += 1;
     listeners.forEach((fn) => {
@@ -564,7 +629,7 @@ export async function registerUser({ username, email, password, birthdate }) {
   saveSecureAuthToken(res.token).catch(() => {});
   remoteCache.user = res.user;
   currentUserId = res.user.id;
-  applyThemeForUser(res.user.id);
+  applyThemeForUser(res.user.id, res.user);
   setNativeApiAuthConfig(getApiBaseUrl(), res.token);
   await syncRemoteState();
 
@@ -591,7 +656,7 @@ export async function loginUser({ identifier, password }) {
   saveSecureAuthToken(res.token).catch(() => {});
   remoteCache.user = res.user;
   currentUserId = res.user.id;
-  applyThemeForUser(res.user.id);
+  applyThemeForUser(res.user.id, res.user);
   setNativeApiAuthConfig(getApiBaseUrl(), res.token);
   await syncRemoteState();
 
@@ -724,55 +789,6 @@ export function isFriend(userId) {
       (f.user_id === currentUserId && f.friend_id === userId) ||
       (f.friend_id === currentUserId && f.user_id === userId)
   );
-}
-
-export function addFriend(usernameOrEmail) {
-  if (!currentUserId) {
-    throw new Error('Inicia sesión para agregar amigos.');
-  }
-
-  const query = String(usernameOrEmail || '')
-    .trim()
-    .replace(/^@/, '')
-    .toLowerCase();
-  if (!query) {
-    throw new Error('Ingresa el username o correo del usuario.');
-  }
-
-  const friend = usersStore.find(
-    (u) =>
-      u.username.toLowerCase() === query ||
-      u.email.toLowerCase() === query
-  );
-  if (!friend) {
-    throw new Error(
-      'No existe un usuario registrado con ese username o correo.'
-    );
-  }
-  if (friend.id === currentUserId) {
-    throw new Error('No puedes agregarte a ti mismo como amigo.');
-  }
-  if (isFriend(friend.id)) {
-    throw new Error(`Ya eres amigo de @${friend.username}.`);
-  }
-
-  const now = new Date().toISOString();
-  const newFriendship = {
-    user_id: currentUserId,
-    friend_id: friend.id,
-    created_at: now,
-  };
-
-  friendsStore = [...friendsStore, newFriendship];
-  emitChange();
-  return {
-    friend: {
-      id: friend.id,
-      username: friend.username,
-      email: friend.email,
-    },
-    created_at: now,
-  };
 }
 
 export async function removeFriend(userId) {

@@ -7,7 +7,7 @@ import friendsRoutes from './routes/friends.js';
 import listsRoutes from './routes/lists.js';
 import itemsRoutes from './routes/items.js';
 import notificationsRoutes from './routes/notifications.js';
-import { ensureNotificationsTable } from './services/notificationService.js';
+import { cleanupOldNotifications } from './services/notificationService.js';
 
 dotenv.config();
 
@@ -59,23 +59,6 @@ app.get('/api/health', async (_req, res) => {
   }
 });
 
-let initPromise = null;
-function ensureInit() {
-  if (!initPromise) {
-    initPromise = ensureNotificationsTable().catch((err) => {
-      console.error('[Notifications] No se pudo verificar la tabla:', err.message);
-      initPromise = null;
-    });
-  }
-  return initPromise;
-}
-
-// En Vercel serverless, inicializar tablas una vez antes del primer request
-app.use(async (_req, _res, next) => {
-  await ensureInit();
-  return next();
-});
-
 app.use('/api/auth/login', authRateLimiter);
 app.use('/api/auth/register', authRateLimiter);
 app.use('/api/auth', authRoutes);
@@ -93,11 +76,13 @@ app.use((err, _req, res, _next) => {
 });
 
 if (!process.env.VERCEL) {
-  ensureInit().finally(() => {
-    app.listen(PORT, '0.0.0.0', () => {
-      console.log(`MiraEsto API escuchando en http://0.0.0.0:${PORT}`);
+  cleanupOldNotifications({ force: true })
+    .catch(() => {})
+    .finally(() => {
+      app.listen(PORT, '0.0.0.0', () => {
+        console.log(`MiraEsto API escuchando en http://0.0.0.0:${PORT}`);
+      });
     });
-  });
 }
 
 export default app;
